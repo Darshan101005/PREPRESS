@@ -236,7 +236,9 @@ export function EcoWalletDialog({
           </div>
 
           <div className="rounded-xl border border-[#dce7d8] bg-white p-3.5 flex items-center gap-3">
-            <SaveTrees3D size={48} />
+            <div className="w-12 h-12 flex items-center justify-center shrink-0">
+              <SaveTrees3D size={44} />
+            </div>
             <div>
               <div className="text-xs font-semibold text-[#15803d]">Trees preserved</div>
               <div className="font-measure text-xl font-bold text-[#1d352a]">
@@ -249,7 +251,9 @@ export function EcoWalletDialog({
           </div>
 
           <div className="rounded-xl border border-[#dce7d8] bg-white p-3.5 flex items-center gap-3">
-            <CarbonEmission3D size={48} />
+            <div className="w-12 h-12 flex items-center justify-center shrink-0">
+              <CarbonEmission3D size={44} />
+            </div>
             <div>
               <div className="text-xs font-semibold text-[#ea580c]">CO2 avoided</div>
               <div className="font-measure text-xl font-bold text-[#1d352a]">
@@ -261,7 +265,9 @@ export function EcoWalletDialog({
 
           <div className="rounded-xl border border-[#dce7d8] bg-white p-3.5 col-span-2 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <Droplet3D size={38} />
+              <div className="w-12 h-12 flex items-center justify-center shrink-0">
+                <Droplet3D size={34} />
+              </div>
               <div>
                 <div className="text-sm font-bold text-[#1d352a]">
                   {usage.totalWaterSavedLiters} L pulp water saved

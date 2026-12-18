@@ -356,7 +356,9 @@ export function HomeLanding() {
 
               <div className="lg:col-span-6 grid grid-cols-2 gap-4">
                 <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex items-center gap-4">
-                  <GoldCoin3D size={48} />
+                  <div className="w-16 h-16 flex items-center justify-center shrink-0">
+                    <GoldCoin3D size={46} />
+                  </div>
                   <div>
                     <div className="font-measure text-3xl font-bold text-[#15803d]">
                       {hydrated ? usage.greenCoins : 45}
@@ -366,7 +368,9 @@ export function HomeLanding() {
                 </div>
 
                 <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex items-center gap-4">
-                  <SaveTrees3D size={64} />
+                  <div className="w-16 h-16 flex items-center justify-center shrink-0">
+                    <SaveTrees3D size={58} />
+                  </div>
                   <div>
                     <div className="font-measure text-3xl font-bold text-[#1d352a]">
                       {hydrated ? formatTreesSaved(usage.totalSheetsSaved) : "0.000"}
@@ -376,7 +380,9 @@ export function HomeLanding() {
                 </div>
 
                 <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex items-center gap-4">
-                  <CarbonEmission3D size={64} />
+                  <div className="w-16 h-16 flex items-center justify-center shrink-0">
+                    <CarbonEmission3D size={58} />
+                  </div>
                   <div>
                     <div className="font-measure text-2xl font-bold text-[#1d352a]">
                       {hydrated ? usage.totalCo2SavedGrams : 0} g
@@ -386,7 +392,9 @@ export function HomeLanding() {
                 </div>
 
                 <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex items-center gap-4">
-                  <Droplet3D size={52} />
+                  <div className="w-16 h-16 flex items-center justify-center shrink-0">
+                    <Droplet3D size={44} />
+                  </div>
                   <div>
                     <div className="font-measure text-2xl font-bold text-[#1d352a]">
                       {hydrated ? usage.totalWaterSavedLiters : 0} L

@@ -125,7 +125,7 @@ export function CarbonEmission3D({ size = 62, className = "" }: AssetIconProps) 
   );
 }
 
-export function Droplet3D({ size = 52, className = "" }: AssetIconProps) {
+export function Droplet3D({ size = 44, className = "" }: AssetIconProps) {
   return (
     <span
       style={{ width: size, height: size }}
