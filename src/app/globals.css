@@ -1,0 +1,187 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-body);
+  --font-heading: var(--font-display);
+  --font-mono: var(--font-measure);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+:root {
+  /* Luminous Sunlit Paper + Fresh Light Green + Warm Signal Orange (Zero Deep Black!) */
+  --background: #f7faf5;
+  --foreground: #1d352a;
+  --card: #ffffff;
+  --card-foreground: #1d352a;
+  --popover: #ffffff;
+  --popover-foreground: #1d352a;
+  --primary: #16a34a;
+  --primary-foreground: #ffffff;
+  --secondary: #ecfdf3;
+  --secondary-foreground: #166534;
+  --muted: #eef4eb;
+  --muted-foreground: #52685d;
+  --accent: #fff3e8;
+  --accent-foreground: #c2410c;
+  --destructive: #dc2626;
+  --border: #dce7d8;
+  --input: #d2e0ce;
+  --ring: #22c55e;
+  --chart-1: #16a34a;
+  --chart-2: #f97316;
+  --chart-3: #22c55e;
+  --chart-4: #fb923c;
+  --chart-5: #15803d;
+  --radius: 0.75rem;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  --sidebar: #f2f7ef;
+  --sidebar-foreground: #1d352a;
+  --sidebar-primary: #16a34a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ecfdf3;
+  --sidebar-accent-foreground: #166534;
+  --sidebar-border: #dce7d8;
+  --sidebar-ring: #22c55e;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    font-family: var(--font-body), system-ui, sans-serif;
+    scroll-behavior: smooth;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    caret-color: #f97316;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display), system-ui, sans-serif;
+    text-wrap: balance;
+  }
+  ::selection {
+    background-color: #dcfce7;
+    color: #166534;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display), system-ui, sans-serif;
+}
+
+.font-measure {
+  font-family: var(--font-measure), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile Bright Paper Surface */
+.sheet-card {
+  background-color: #ffffff;
+  border: 1px solid #dce7d8;
+}
+
+.sheet-elevated {
+  background-color: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(29, 53, 42, 0.04),
+    0 18px 40px -18px rgba(29, 53, 42, 0.11);
+}
+
+/* Frosted Sunlit Glass Navigation Bar */
+.glass-bar {
+  background: rgba(247, 250, 245, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(22, 163, 74, 0.12);
+}
+
+/* Bright Drafting Blueprint Mat behind Inspection Sheets */
+.drafting-mat {
+  background-color: #eef4ec;
+  background-image:
+    linear-gradient(to right, rgba(22, 163, 74, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 163, 74, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.pressable {
+  transition: transform 160ms var(--ease-out), background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+.pressable:active {
+  transform: scale(0.975);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #eef4eb;
+}
+::-webkit-scrollbar-thumb {
+  background: #bdd2b8;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #96b891;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
