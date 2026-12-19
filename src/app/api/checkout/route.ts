@@ -1,10 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 
-/**
- * Dodo Payments Checkout Route Handler (Phase 1 ready).
- * Reads DODO_PAYMENTS_API_KEY and DODO_PAYMENTS_ENVIRONMENT from .env.
- * When live/test keys are added in .env, this endpoint creates a real Dodo Payments checkout session.
- */
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as { plan?: "student" | "printshop" };
@@ -23,8 +18,7 @@ export async function POST(request: NextRequest) {
     if (!apiKey) {
       return NextResponse.json({
         mode: "preview",
-        message:
-          "Dodo Payments test preview active. Add DODO_PAYMENTS_API_KEY in .env to launch live Dodo hosted checkout.",
+        message: "Preview plan activated locally for this session.",
         plan,
         productId,
         environment,
@@ -52,7 +46,7 @@ export async function POST(request: NextRequest) {
     if (!dodoRes.ok) {
       const errText = await dodoRes.text();
       return NextResponse.json(
-        { error: "Dodo Payments checkout creation failed", detail: errText },
+        { error: "Checkout session creation failed", detail: errText },
         { status: 502 }
       );
     }
