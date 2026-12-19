@@ -6,30 +6,23 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import {
-  AlertCircle,
   ArrowRight,
   BookOpen,
+  Camera,
   Check,
-  FileText,
-  Image as ImageIcon,
   Layers,
   Lock,
   Move3d,
-  Scissors,
-  Sparkles,
-  Upload,
+  Rocket,
+  Ruler,
+  ScanLine,
+  ShieldCheck,
 } from "lucide-react";
-import { usePrepress } from "@/context/prepress-context";
-import { formatTreesSaved } from "@/lib/usage-store";
+import { StudioViewTab, usePrepress } from "@/context/prepress-context";
 import { SiteFooter, SiteHeader } from "./site-shell";
-import {
-  CarbonEmission3D,
-  Droplet3D,
-  GoldCoin3D,
-  SaveTrees3D,
-} from "./brand-assets";
+import { GoldCoin3D } from "./brand-assets";
 import { HeroProofSpecimen } from "./hero-proof-specimen";
-import { MetallicCard } from "./metallic-card";
+import { LiquidUploadZone } from "./liquid-upload-zone";
 import { Button } from "@/components/ui/button";
 import {
   Accordion,
@@ -42,23 +35,109 @@ if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger, useGSAP);
 }
 
+interface WalkthroughView {
+  id: StudioViewTab;
+  label: string;
+  eyebrow: string;
+  title: string;
+  description: string;
+  bullets: string[];
+  icon: React.ReactNode;
+}
+
+const WALKTHROUGH_VIEWS: WalkthroughView[] = [
+  {
+    id: "simulator",
+    label: "2D Blueprint",
+    eyebrow: "MILLIMETER PRECISION",
+    title: "See exact printer blind-spots and binding zones before printing",
+    description:
+      "Inspect every single page on a calibrated drafting grid with live overlays for hardware roller cutoffs, spiral punch holes, soft-bind spine curves, safe zones, and ruler guides.",
+    bullets: [
+      "9 real printer profiles (HP, Canon, Epson, Brother, Photo Lab) + Custom mm",
+      "Color simulations (Inkjet matte, B&W toner, Draft) & ±15 mm X/Y nudges",
+      "Instant Before / Auto-Fixed preview toggle plus 160% inspection zoom",
+    ],
+    icon: <ScanLine className="size-4" />,
+  },
+  {
+    id: "book",
+    label: "3D Book",
+    eyebrow: "FACING SPREADS & SPINE",
+    title: "Flip through your bound document like a real finished book",
+    description:
+      "Preview single pages or open odd/even spreads with selectable cover colors, live spine millimeter thickness by paper gsm (70–260 gsm), and duplex gutter mirroring.",
+    bullets: [
+      "Supports Spiral, Soft-Bind, Hardbind, Comb, Ring Binder & Saddle Booklet",
+      "Real paper stock thickness calculation (70 gsm office to 260 gsm photo)",
+      "Drag sideways or tap arrows to flip spreads and spot spine collisions",
+    ],
+    icon: <BookOpen className="size-4" />,
+  },
+  {
+    id: "desk",
+    label: "3D Desk",
+    eyebrow: "WEBGL REAL-WORLD SCALE",
+    title: "Compare your actual print next to real 3D desk objects",
+    description:
+      "No broken WebXR required. View your document mapped onto a sunlit 3D sheet beside a 145 mm metal pen, an 85.6 mm EMV card, and a 154 mm smartphone to judge readability immediately.",
+    bullets: [
+      "True-to-millimeter Three.js PBR desk scene running smoothly in any browser",
+      "Toggle individual desk objects and A4 reference mat on or off",
+      "Spot tiny charts, cramped photos, or undersized fonts in seconds",
+    ],
+    icon: <Move3d className="size-4" />,
+  },
+  {
+    id: "ruler",
+    label: "1:1 Ruler",
+    eyebrow: "CREDIT-CARD CALIBRATED",
+    title: "Hold any card against your screen to view exact 1:1 physical size",
+    description:
+      "Match an ISO ID-1 debit or student ID card (85.6 × 54.0 mm) once to lock your display PPI, then drag the digital caliper across any heading, chart, or photo to read its printed size in mm and cm.",
+    bullets: [
+      "Calibrates any laptop, desktop monitor, or tablet within ±0.2 mm",
+      "Live cm rulers on top and left edges of your exact physical sheet",
+      "Drag-to-measure box reads printed dimensions of any diagram or photo",
+    ],
+    icon: <Ruler className="size-4" />,
+  },
+  {
+    id: "camera",
+    label: "Camera Overlay",
+    eyebrow: "UNIVERSAL TABLETOP CHECK",
+    title: "Align your sheet over a real desk or photo frame via live camera",
+    description:
+      "Point your laptop or phone camera at a blank A4 sheet or tabletop photo frame and slide opacity and scale to double-check framing in your actual space.",
+    bullets: [
+      "Works on iOS Safari, Android Chrome, and Desktop webcams",
+      "Live video stays 100% on-device and stops the instant you leave the tab",
+      "Ideal for verifying photo-frame proportions and wall poster impact",
+    ],
+    icon: <Camera className="size-4" />,
+  },
+];
+
 export function HomeLanding() {
   const {
     settings,
     usage,
-    hydrated,
     isAnalyzing,
     errorMsg,
     updateSettings,
     handleFileIncoming,
     loadSampleReport,
     loadSamplePhoto,
-    openEcoModal,
+    setPlanTierPreview,
+    showToast,
   } = usePrepress();
 
-  const [isDragging, setIsDragging] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [activeWalkthrough, setActiveWalkthrough] = useState<StudioViewTab>("simulator");
+  const [annual, setAnnual] = useState(true);
+  const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
+  const [checkoutBanner, setCheckoutBanner] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useGSAP(
     () => {
@@ -67,22 +146,22 @@ export function HomeLanding() {
         gsap.from(".home-hero-in", {
           y: 18,
           opacity: 0,
-          duration: 0.65,
+          duration: 0.6,
           stagger: 0.08,
           ease: "power3.out",
           clearProps: "transform,opacity",
         });
 
-        gsap.from(".showcase-card-reveal", {
-          y: 28,
+        gsap.from(".disaster-card", {
+          y: 22,
           opacity: 0,
-          duration: 0.7,
-          stagger: 0.1,
+          duration: 0.55,
+          stagger: 0.08,
           ease: "power3.out",
           clearProps: "transform,opacity",
           scrollTrigger: {
-            trigger: ".showcase-grid",
-            start: "top 84%",
+            trigger: ".disasters-grid",
+            start: "top 86%",
             once: true,
           },
         });
@@ -91,12 +170,48 @@ export function HomeLanding() {
     { scope: rootRef }
   );
 
+  const handleCheckout = async (plan: "student" | "printshop") => {
+    setLoadingPlan(plan);
+    setCheckoutBanner(null);
+    try {
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan }),
+      });
+      const data = await res.json();
+      if (data.mode === "live" && data.checkoutUrl) {
+        window.location.href = data.checkoutUrl;
+        return;
+      }
+      setPlanTierPreview(plan);
+      setCheckoutBanner(
+        data.message || "Preview plan activated locally for this session."
+      );
+    } catch {
+      showToast("Could not connect to checkout right now.");
+    } finally {
+      setLoadingPlan(null);
+    }
+  };
+
+  const currentView =
+    WALKTHROUGH_VIEWS.find((v) => v.id === activeWalkthrough) ?? WALKTHROUGH_VIEWS[0];
+  const studentPrice = annual ? "$3.75" : "$4.99";
+  const shopPrice = annual ? "$14.25" : "$19";
+
   return (
     <div ref={rootRef} className="min-h-screen flex flex-col bg-[#f7faf5] text-[#1d352a]">
       <input
+        id="home-file-upload"
+        name="home-file"
         ref={fileInputRef}
         type="file"
-        accept=".pdf,.docx,image/jpeg,image/png,image/webp"
+        accept={
+          settings.mode === "photo"
+            ? ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+            : ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        }
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -104,123 +219,42 @@ export function HomeLanding() {
           e.target.value = "";
         }}
       />
-
       <SiteHeader />
 
       <main className="flex-1">
-        {/* HERO SECTION */}
-        <section className="max-w-[1360px] mx-auto px-5 sm:px-8 pt-10 pb-20 sm:pt-14 sm:pb-24">
+        <section className="max-w-[1360px] mx-auto px-5 sm:px-8 pt-10 pb-18 sm:pt-14 sm:pb-22">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
             <div className="lg:col-span-6 space-y-6">
-              <h1 className="home-hero-in font-display text-[2.6rem] sm:text-[3.5rem] lg:text-[4.15rem] font-extrabold tracking-[-0.035em] leading-[1.03] text-[#1d352a]">
+              <div className="home-hero-in inline-flex items-center gap-2 rounded-full bg-white border border-[#cde5d0] px-3.5 py-1.5 text-xs font-bold text-[#15803d] shadow-xs">
+                <Lock className="size-3.5" />
+                <span>100% Browser-Private · Files Never Leave Your Device</span>
+              </div>
+
+              <h1 className="home-hero-in font-display text-[2.68rem] sm:text-[3.62rem] lg:text-[4.15rem] font-extrabold tracking-[-0.035em] leading-[1.04] text-[#1d352a]">
                 Verify every millimeter before paper leaves the tray.
               </h1>
 
               <p className="home-hero-in text-base sm:text-lg text-[#52685d] leading-[1.6] max-w-[54ch]">
-                Upload a PDF, Word (.docx), or Photo Lab image. Prepress opens a dedicated browser-private studio with 3D bound books, WebGL real-size scale proofing, page-by-page diagnostics, and one-click vector Auto-Fix.
+                Drop any PDF, Word (.docx), or Photo Lab image. Prepress opens a calm, dedicated Studio with millimeter overlays, 3D bound books, real-size desk proofing, and one-click Auto-Fix.
               </p>
 
-              {/* Tactile Bright Paper-Glass Intake Bar */}
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setIsDragging(false);
-                  const dropped = e.dataTransfer.files?.[0];
-                  if (dropped) void handleFileIncoming(dropped, true);
-                }}
-                className={`home-hero-in sheet-elevated rounded-2xl p-5 border border-[#d6e4d3] space-y-4 transition-colors ${
-                  isDragging ? "border-[#16a34a] bg-[#f2fdf5]" : ""
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex rounded-xl bg-[#eef4eb] p-1 gap-1">
-                    <button
-                      type="button"
-                      onClick={() => updateSettings({ mode: "document", paperSizeId: "a4" })}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                        settings.mode === "document"
-                          ? "bg-white text-[#166534] shadow-xs"
-                          : "text-[#52685d] hover:text-[#1d352a]"
-                      }`}
-                    >
-                      <FileText className="size-3.5 text-[#16a34a]" />
-                      <span>PDF / Word (.docx)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateSettings({ mode: "photo", paperSizeId: "photo-4x6" })}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                        settings.mode === "photo"
-                          ? "bg-white text-[#c2410c] shadow-xs"
-                          : "text-[#52685d] hover:text-[#1d352a]"
-                      }`}
-                    >
-                      <ImageIcon className="size-3.5 text-[#f97316]" />
-                      <span>Photo Lab (300 DPI)</span>
-                    </button>
-                  </div>
-
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#15803d]">
-                    <Lock className="size-3.5" />
-                    100% in-browser
-                  </span>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                  <Button
-                    type="button"
-                    size="lg"
-                    disabled={isAnalyzing}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="h-12 px-6 rounded-xl bg-[#16a34a] hover:bg-[#15803d] text-white text-sm font-bold gap-2 pressable shrink-0 shadow-sm"
-                  >
-                    <Upload className="size-4" />
-                    <span>
-                      {isAnalyzing
-                        ? "Opening Studio..."
-                        : settings.mode === "photo"
-                          ? "Choose Photo & Open Studio"
-                          : "Choose PDF / DOCX & Open Studio"}
-                    </span>
-                  </Button>
-                  <Link
-                    href="/studio"
-                    className="inline-flex items-center justify-center gap-1.5 h-12 px-4 rounded-xl border border-[#cde0ca] bg-[#f7faf5] hover:bg-[#ecfdf3] text-sm font-semibold text-[#1d352a] transition-colors"
-                  >
-                    <span>Open Studio</span>
-                    <ArrowRight className="size-4 text-[#16a34a]" />
-                  </Link>
-                </div>
-
-                {errorMsg && (
-                  <div className="rounded-lg bg-[#fef2f2] border border-[#fecaca] px-3.5 py-2.5 text-xs text-[#991b1b] flex items-center gap-2">
-                    <AlertCircle className="size-4 shrink-0" />
-                    <span>{errorMsg}</span>
-                  </div>
-                )}
-
-                <div className="pt-3 border-t border-[#e8f0e5] flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#52685d]">
-                  <span>Try instant sample in Studio:</span>
-                  <button
-                    type="button"
-                    onClick={() => void loadSampleReport(true)}
-                    className="font-bold text-[#16a34a] underline underline-offset-4 hover:text-[#15803d] cursor-pointer"
-                  >
-                    6-Page College Report (PDF)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void loadSamplePhoto(true)}
-                    className="font-bold text-[#ea580c] underline underline-offset-4 hover:text-[#c2410c] cursor-pointer"
-                  >
-                    16:9 Photo Lab Sample
-                  </button>
-                </div>
+              <div className="home-hero-in">
+                <LiquidUploadZone
+                  mode={settings.mode}
+                  onModeChange={(m) =>
+                    updateSettings(
+                      m === "photo"
+                        ? { mode: "photo", paperSizeId: "photo-4x6" }
+                        : { mode: "document", paperSizeId: "a4" }
+                    )
+                  }
+                  onChooseClick={() => fileInputRef.current?.click()}
+                  onDropFile={(f) => void handleFileIncoming(f, true)}
+                  onSampleReport={() => void loadSampleReport(true, "simulator")}
+                  onSamplePhoto={() => void loadSamplePhoto(true, "simulator")}
+                  isAnalyzing={isAnalyzing}
+                  errorMsg={errorMsg}
+                />
               </div>
             </div>
 
@@ -233,173 +267,473 @@ export function HomeLanding() {
           </div>
         </section>
 
-        {/* LIGHT SATIN PAPER & FROSTED GLASS FEATURE CARDS (Zero Dark Shades!) */}
-        <section id="real-size" className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-20">
-          <div className="max-w-2xl space-y-3 mb-10">
-            <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#1d352a]">
-              Precision print engineering, running locally in your browser.
-            </h2>
-            <p className="text-base text-[#52685d] leading-relaxed">
-              Every core tool inside Prepress Studio renders real physical paper geometry, binding clearances, and true millimeter scale without uploading your documents.
-            </p>
+        <section className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-20">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-9">
+            <div className="max-w-2xl space-y-2.5">
+              <span className="font-measure text-xs font-bold uppercase tracking-wider text-[#ea580c]">
+                WHY PRINTS FAIL
+              </span>
+              <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#1d352a]">
+                Four quiet disasters that waste paper and print-shop money.
+              </h2>
+            </div>
+            <Link
+              href="/studio"
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#9a3412] hover:text-[#ea580c] transition-colors shrink-0"
+            >
+              <span>Inspect your file in Studio</span>
+              <ArrowRight className="size-4" />
+            </Link>
           </div>
 
-          <div className="showcase-grid grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="showcase-card-reveal">
-              <MetallicCard variant="pearl" className="p-7 h-full flex flex-col justify-between gap-6">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="size-11 rounded-xl bg-[#ecfdf3] border border-[#bbf7d0] text-[#16a34a] flex items-center justify-center">
-                      <BookOpen className="size-5" />
-                    </div>
-                    <span className="font-measure text-xs text-[#52685d]">BOOK VIEW</span>
+          <div className="disasters-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="disaster-card rounded-2xl bg-white border border-[#dce7d8] p-5 flex flex-col justify-between gap-4 hover:border-[#bbf7d0] transition-colors">
+              <div className="h-52 rounded-xl bg-[#f7faf5] border border-[#e3ede0] p-4 flex items-center justify-center">
+                <div className="w-[148px] h-[176px] rounded-[4px] bg-white border border-[#d6e4d3] shadow-xs p-3 relative overflow-hidden flex flex-col justify-between">
+                  <div className="space-y-2">
+                    <div className="h-2.5 w-3/4 rounded bg-[#cbd9c6]" />
+                    <div className="h-1.5 w-full rounded bg-[#e6efe4]" />
+                    <div className="h-1.5 w-5/6 rounded bg-[#e6efe4]" />
+                    <div className="h-1.5 w-11/12 rounded bg-[#e6efe4]" />
+                    <div className="h-12 w-full rounded bg-[#f4fbf6] border border-[#dce7d8] mt-1" />
+                    <div className="h-1.5 w-4/5 rounded bg-[#e6efe4]" />
                   </div>
-                  <h3 className="font-display text-2xl font-extrabold tracking-tight text-[#1d352a]">
-                    3D Bound Book & Facing Spreads
-                  </h3>
-                  <p className="text-sm text-[#4a6156] leading-relaxed">
-                    Flip through facing odd and even pages like a finished printed book. Inspect spiral coils, soft-bind glue curves, hard-bind cover overhangs, and duplex spine mirroring before printing.
-                  </p>
+                  <div className="absolute inset-x-0 bottom-0 h-8 bg-[#ea580c]/16 border-t border-dashed border-[#ea580c] flex items-center justify-between px-2.5">
+                    <span className="font-measure text-[8.5px] font-bold text-[#9a3412]">
+                      12.7 mm Band
+                    </span>
+                    <span className="font-measure text-[8.5px] line-through text-[#9a3412] font-bold">
+                      Page 12
+                    </span>
+                  </div>
                 </div>
-                <div className="pt-4 border-t border-[#dce7d8] flex items-center justify-between text-xs font-measure text-[#15803d]">
-                  <span>Single & Spread Flip</span>
-                  <span>8 Binding Profiles</span>
-                </div>
-              </MetallicCard>
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-display text-base font-extrabold text-[#1d352a]">
+                  Clipped footers & page numbers
+                </h3>
+                <p className="text-xs text-[#52685d] leading-relaxed">
+                  Home and campus inkjets grip the bottom 12.7 mm under feed rollers, silently slicing off page numbers and signatures.
+                </p>
+              </div>
             </div>
 
-            <div className="showcase-card-reveal">
-              <MetallicCard variant="mint-glass" className="p-7 h-full flex flex-col justify-between gap-6">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="size-11 rounded-xl bg-[#16a34a] text-white flex items-center justify-center shadow-xs">
-                      <Move3d className="size-5" />
-                    </div>
-                    <span className="font-measure text-xs text-[#15803d]">3D REAL SCALE</span>
+            <div className="disaster-card rounded-2xl bg-white border border-[#dce7d8] p-5 flex flex-col justify-between gap-4 hover:border-[#bbf7d0] transition-colors">
+              <div className="h-52 rounded-xl bg-[#f7faf5] border border-[#e3ede0] p-4 flex items-center justify-center">
+                <div className="w-[148px] h-[176px] rounded-[4px] bg-white border border-[#d6e4d3] shadow-xs relative overflow-hidden">
+                  <div className="absolute inset-y-0 left-0 w-7 bg-[#ea580c]/16 border-r border-dashed border-[#ea580c] flex flex-col justify-evenly items-center py-2.5">
+                    {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+                      <span key={n} className="size-2 rounded-full bg-[#1d352a]/75" />
+                    ))}
                   </div>
-                  <h3 className="font-display text-2xl font-extrabold tracking-tight text-[#1d352a]">
-                    WebGL 3D Desk & 1:1 Scale Caliper
-                  </h3>
-                  <p className="text-sm text-[#3f594b] leading-relaxed">
-                    No unreliable WebXR AR. Inspect your real document mapped onto a sunlit 3D sheet beside a PBR metallic pen (145 mm), EMV chip card (85.6 mm), and smartphone, or calibrate your screen 1:1.
-                  </p>
+                  <div className="pl-5 pr-3 pt-4 space-y-2.5">
+                    <div className="text-[10px] font-bold text-[#9a3412] leading-tight">
+                      1. Chapter Heading
+                    </div>
+                    <div className="h-1.5 w-full rounded bg-[#d7e5d4]" />
+                    <div className="h-1.5 w-11/12 rounded bg-[#e8f0e6]" />
+                    <div className="h-1.5 w-4/5 rounded bg-[#e8f0e6]" />
+                    <div className="h-1.5 w-full rounded bg-[#e8f0e6]" />
+                    <div className="h-12 w-full rounded bg-[#fff7ed] border border-[#fed7aa]" />
+                    <div className="h-1.5 w-3/4 rounded bg-[#e8f0e6]" />
+                  </div>
                 </div>
-                <div className="pt-4 border-t border-[#bbf7d0] flex items-center justify-between text-xs font-measure text-[#15803d]">
-                  <span>Three.js PBR Scene</span>
-                  <span>±0.2 mm Caliper</span>
-                </div>
-              </MetallicCard>
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-display text-base font-extrabold text-[#1d352a]">
+                  Swallowed binding edges
+                </h3>
+                <p className="text-xs text-[#52685d] leading-relaxed">
+                  Spiral punches and thermal soft-bind glue eat 15–22 mm into the spine, perforating the first letters on every page.
+                </p>
+              </div>
             </div>
 
-            <div className="showcase-card-reveal">
-              <MetallicCard variant="peach-glass" className="p-7 h-full flex flex-col justify-between gap-6">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="size-11 rounded-xl bg-[#f97316] text-white flex items-center justify-center shadow-xs">
-                      <Scissors className="size-5" />
-                    </div>
-                    <span className="font-measure text-xs text-[#c2410c]">PHOTO LAB</span>
-                  </div>
-                  <h3 className="font-display text-2xl font-extrabold tracking-tight text-[#1d352a]">
-                    Photo Lab 300 DPI & Print Shop Card
-                  </h3>
-                  <p className="text-sm text-[#6b4228] leading-relaxed">
-                    Preview exact aspect-ratio edge crops across 4×6, 5×7, 8×10, and Passport sizes, export 8-up 4×6 passport sheets, remove blank pages, and copy a counter instruction card.
-                  </p>
+            <div className="disaster-card rounded-2xl bg-white border border-[#dce7d8] p-5 flex flex-col justify-between gap-4 hover:border-[#bbf7d0] transition-colors">
+              <div className="h-52 rounded-xl bg-[#f7faf5] border border-[#e3ede0] p-4 flex items-center justify-center gap-2.5">
+                <div className="w-[74px] h-[112px] rounded-[4px] bg-white border border-[#cde0ca] shadow-2xs p-2 space-y-1.5">
+                  <div className="h-2 w-3/4 bg-[#cde0ca] rounded" />
+                  <div className="h-1.5 w-full bg-[#e6efe4] rounded" />
+                  <div className="h-1.5 w-4/5 bg-[#e6efe4] rounded" />
+                  <div className="h-1.5 w-11/12 bg-[#e6efe4] rounded" />
+                  <div className="h-6 w-full bg-[#f4fbf6] rounded mt-1" />
                 </div>
-                <div className="pt-4 border-t border-[#fed7aa] flex items-center justify-between text-xs font-measure text-[#c2410c]">
-                  <span>Frontier / Noritsu Ready</span>
-                  <span>Live Cost Estimator</span>
+                <div className="w-[80px] h-[122px] rounded-[4px] bg-[#fff5eb] border-2 border-dashed border-[#ea580c] shadow-xs flex flex-col items-center justify-center text-center p-1.5 gap-1">
+                  <span className="font-measure text-[11px] font-bold text-[#9a3412]">P.5</span>
+                  <span className="text-[9px] font-bold tracking-wide text-[#c2410c]">BLANK</span>
                 </div>
-              </MetallicCard>
+                <div className="w-[74px] h-[112px] rounded-[4px] bg-white border border-[#cde0ca] shadow-2xs p-2 space-y-1.5">
+                  <div className="h-2 w-2/3 bg-[#cde0ca] rounded" />
+                  <div className="h-1.5 w-full bg-[#e6efe4] rounded" />
+                  <div className="h-1.5 w-5/6 bg-[#e6efe4] rounded" />
+                  <div className="h-1.5 w-4/5 bg-[#e6efe4] rounded" />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-display text-base font-extrabold text-[#1d352a]">
+                  Accidental blank pages
+                </h3>
+                <p className="text-xs text-[#52685d] leading-relaxed">
+                  Stray Word section breaks leave empty sheets that break double-sided chapter alignment and pad print-shop bills.
+                </p>
+              </div>
+            </div>
+
+            <div className="disaster-card rounded-2xl bg-white border border-[#dce7d8] p-5 flex flex-col justify-between gap-4 hover:border-[#bbf7d0] transition-colors">
+              <div className="h-52 rounded-xl bg-[#f7faf5] border border-[#e3ede0] p-4 flex items-center justify-center">
+                <div className="relative w-full max-w-[210px] h-[136px] rounded-lg bg-gradient-to-br from-[#dcfce7] via-[#bbf7d0] to-[#fed7aa] border border-[#86efac] shadow-xs overflow-hidden flex items-center justify-center">
+                  <div className="absolute inset-y-0 left-0 w-6 bg-[#ea580c]/28 border-r-2 border-dashed border-[#ea580c]" />
+                  <div className="absolute inset-y-0 right-0 w-6 bg-[#ea580c]/28 border-l-2 border-dashed border-[#ea580c]" />
+                  <span className="font-measure text-[11px] font-bold text-[#1d352a] bg-white/95 px-2.5 py-1 rounded-md shadow-xs">
+                    -17% Edge Crop
+                  </span>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-display text-base font-extrabold text-[#1d352a]">
+                  Unexpected photo-lab crops
+                </h3>
+                <p className="text-xs text-[#52685d] leading-relaxed">
+                  Modern 16:9 smartphone photos lose up to 17% of their edges on 4×6 or 5×7 lab paper unless you preview crop pan or add borders.
+                </p>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* CLEAN WHITE ECO-IMPACT & GREEN COINS SECTION (Zero Background Shades) */}
-        <section id="eco-coins" className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-20">
-          <div className="rounded-3xl bg-white border border-[#dce7d8] p-7 sm:p-11">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="lg:col-span-6 space-y-5">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white border border-[#cde5d0] pl-2 pr-4 py-1 text-xs font-bold text-[#15803d]">
-                  <GoldCoin3D size={22} />
-                  <span>Green Coins Rewards & Paper Saved</span>
-                </div>
-
-                <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] leading-[1.08] text-[#1d352a]">
-                  Every misprint caught earns Green Coins and saves real trees.
+        <section id="how-it-works" className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-22">
+          <div className="rounded-3xl bg-white border border-[#dce7d8] p-6 sm:p-10 shadow-xs space-y-8">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+              <div className="max-w-2xl space-y-2.5">
+                <span className="font-measure text-xs font-bold uppercase tracking-wider text-[#16a34a]">
+                  HOW PREPRESS WORKS
+                </span>
+                <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#1d352a]">
+                  Five inspection views inside one calm workspace.
                 </h2>
-
-                <p className="text-sm sm:text-base text-[#52685d] leading-relaxed">
-                  Checking margins, spiral gutters, and accidental blank pages before hitting Print prevents wasted paper and print-shop fees. Redeem 30 coins anytime for extra studio runs, or watch a quick 5-second sponsor spot.
+                <p className="text-sm sm:text-base text-[#52685d]">
+                  Switch seamlessly between 2D millimeter blueprints, interactive 3D bound books, WebGL real-size desk scaling, 1:1 calibrated rulers, and live camera overlays.
                 </p>
+              </div>
 
-                <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="inline-flex flex-wrap lg:flex-nowrap items-center gap-1 rounded-full bg-[#f1f5f9] border border-[#e2e8f0] p-1 shrink-0">
+                {WALKTHROUGH_VIEWS.map((view) => {
+                  const isActive = view.id === activeWalkthrough;
+                  return (
+                    <button
+                      key={view.id}
+                      type="button"
+                      onClick={() => setActiveWalkthrough(view.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                        isActive
+                          ? "bg-[#ea580c] text-white shadow-xs"
+                          : "text-[#475569] hover:text-[#1d352a] hover:bg-white/70"
+                      }`}
+                    >
+                      {view.icon}
+                      <span>{view.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pt-2">
+              <div className="lg:col-span-5 space-y-5">
+                <span className="font-measure text-[11px] font-bold uppercase tracking-wider text-[#15803d] bg-[#ecfdf3] border border-[#bbf7d0] px-2.5 py-1 rounded-full inline-block">
+                  {currentView.eyebrow}
+                </span>
+                <h3 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[#1d352a] leading-[1.12]">
+                  {currentView.title}
+                </h3>
+                <p className="text-sm text-[#52685d] leading-relaxed">
+                  {currentView.description}
+                </p>
+                <ul className="space-y-2.5">
+                  {currentView.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-2.5 text-sm text-[#2a4536]">
+                      <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="flex flex-wrap items-center gap-3 pt-2">
                   <Button
                     type="button"
                     size="lg"
-                    onClick={openEcoModal}
-                    className="h-11 px-5 rounded-xl bg-[#16a34a] hover:bg-[#15803d] text-white font-bold gap-2 pressable"
+                    onClick={() => void loadSampleReport(true, currentView.id)}
+                    className="h-11 px-6 rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold gap-2 shadow-sm pressable"
                   >
-                    <GoldCoin3D size={20} />
-                    <span>Open Green Coins Ledger</span>
+                    <span>Try {currentView.label} in Studio</span>
+                    <ArrowRight className="size-4" />
                   </Button>
-                  <Link
-                    href="/pricing"
-                    className="inline-flex items-center gap-2 h-11 px-5 rounded-xl bg-white hover:bg-[#fff5eb] border border-[#fdba74] text-sm font-bold text-[#c2410c] transition-colors"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void loadSamplePhoto(
+                        true,
+                        currentView.id === "book" ? "simulator" : currentView.id
+                      )
+                    }
+                    className="text-xs font-bold text-[#15803d] hover:text-[#16a34a] underline underline-offset-4 cursor-pointer"
                   >
-                    <Sparkles className="size-4" />
-                    <span>View Upgrade Plans</span>
-                  </Link>
+                    Or open Photo Lab sample
+                  </button>
                 </div>
               </div>
 
-              <div className="lg:col-span-6 grid grid-cols-2 gap-4">
-                <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex items-center gap-4">
-                  <div className="w-16 h-16 flex items-center justify-center shrink-0">
-                    <GoldCoin3D size={46} />
+              <div className="lg:col-span-7">
+                <div className="rounded-2xl drafting-mat border border-[#d6e4d3] p-6 sm:p-8 min-h-[330px] flex flex-col justify-between">
+                  <div className="flex items-center justify-between text-[11px] font-measure text-[#52685d] mb-4">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-[#1d352a]">
+                      <span className="size-2 rounded-full bg-[#16a34a]" />
+                      Prepress Studio · {currentView.label}
+                    </span>
+                    <span>ISO A4 · 210 × 297 mm</span>
                   </div>
-                  <div>
-                    <div className="font-measure text-3xl font-bold text-[#15803d]">
-                      {hydrated ? usage.greenCoins : 45}
-                    </div>
-                    <div className="text-xs font-semibold text-[#52685d]">Available Coins</div>
-                  </div>
-                </div>
 
-                <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex items-center gap-4">
-                  <div className="w-16 h-16 flex items-center justify-center shrink-0">
-                    <SaveTrees3D size={58} />
-                  </div>
-                  <div>
-                    <div className="font-measure text-3xl font-bold text-[#1d352a]">
-                      {hydrated ? formatTreesSaved(usage.totalSheetsSaved) : "0.000"}
+                  {activeWalkthrough === "simulator" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center my-auto">
+                      <div className="sm:col-span-7 mx-auto w-full max-w-[230px] aspect-[210/270] bg-white rounded-[4px] sheet-elevated relative overflow-hidden border border-[#dce7d8]">
+                        <div className="absolute inset-y-0 left-0 w-7 bg-[#ea580c]/15 border-r-2 border-[#ea580c] flex flex-col justify-evenly items-center py-3">
+                          {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+                            <span key={i} className="size-1.5 rounded-full bg-[#1d352a]/70" />
+                          ))}
+                        </div>
+                        <div className="absolute inset-x-0 bottom-0 h-5 bg-[#dc2626]/15 border-t border-dashed border-[#dc2626]" />
+                        <div className="absolute top-3 bottom-7 left-9 right-3 border border-dashed border-[#16a34a]/75 p-2.5 space-y-2">
+                          <div className="h-2 w-3/4 rounded bg-[#1d352a]/15" />
+                          <div className="h-1.5 w-full rounded bg-[#e5ede3]" />
+                          <div className="h-1.5 w-5/6 rounded bg-[#e5ede3]" />
+                          <div className="h-14 w-full rounded bg-[#ecfdf3] border border-[#bbf7d0] flex items-center justify-center font-measure text-[9px] text-[#15803d] font-bold">
+                            SAFE PRINT FRAME
+                          </div>
+                        </div>
+                      </div>
+                      <div className="sm:col-span-5 space-y-2.5">
+                        <div className="rounded-xl bg-white border border-[#dce7d8] p-3">
+                          <div className="font-measure text-[10px] text-[#52685d]">READINESS</div>
+                          <div className="font-measure text-xl font-bold text-[#16a34a]">94 / 100</div>
+                        </div>
+                        <div className="rounded-xl bg-white border border-[#dce7d8] p-3">
+                          <div className="font-measure text-[10px] text-[#52685d]">ACTIVE OVERLAYS</div>
+                          <div className="text-xs font-semibold text-[#1d352a] mt-0.5">
+                            Red Zone · Binding · Safe Frame · Rulers
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#fff5eb] border border-[#fdba74] p-3 text-xs font-semibold text-[#9a3412]">
+                          Auto-Fix shifts content clear in 1 click
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-xs font-semibold text-[#52685d]">Trees Preserved</div>
-                  </div>
-                </div>
+                  )}
 
-                <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex items-center gap-4">
-                  <div className="w-16 h-16 flex items-center justify-center shrink-0">
-                    <CarbonEmission3D size={58} />
-                  </div>
-                  <div>
-                    <div className="font-measure text-2xl font-bold text-[#1d352a]">
-                      {hydrated ? usage.totalCo2SavedGrams : 0} g
+                  {activeWalkthrough === "book" && (
+                    <div className="flex flex-col items-center justify-center gap-4 my-auto py-2">
+                      <div className="flex items-stretch p-2 rounded-lg bg-[#16a34a] shadow-lg">
+                        <div className="w-32 sm:w-40 h-44 bg-white border-r border-[#dce7d8] p-3 flex flex-col justify-between">
+                          <div className="space-y-1.5">
+                            <div className="h-2 w-2/3 bg-[#d7e5d4] rounded" />
+                            <div className="h-1.5 w-full bg-[#ebf2e9] rounded" />
+                            <div className="h-1.5 w-4/5 bg-[#ebf2e9] rounded" />
+                          </div>
+                          <span className="font-measure text-[9px] text-[#15803d]">p.2 (Even)</span>
+                        </div>
+                        <div className="w-2.5 bg-[#e2ece0] flex flex-col justify-evenly items-center py-2">
+                          {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+                            <span key={i} className="w-4 h-1 rounded-full bg-[#94a3b8]" />
+                          ))}
+                        </div>
+                        <div className="w-32 sm:w-40 h-44 bg-white p-3 flex flex-col justify-between">
+                          <div className="space-y-1.5">
+                            <div className="h-2 w-3/4 bg-[#d7e5d4] rounded" />
+                            <div className="h-16 w-full rounded bg-[#ecfdf3] border border-[#bbf7d0]" />
+                          </div>
+                          <span className="font-measure text-[9px] text-[#15803d] self-end">
+                            p.3 (Odd)
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                        <span className="rounded-full bg-white border border-[#dce7d8] px-3 py-1 font-measure text-[#1d352a]">
+                          Stock: 100 gsm · Spine 4.8 mm
+                        </span>
+                        <span className="rounded-full bg-[#ecfdf3] border border-[#bbf7d0] px-3 py-1 font-semibold text-[#15803d]">
+                          5 Cover Colors
+                        </span>
+                      </div>
                     </div>
-                    <div className="text-xs font-semibold text-[#52685d]">CO2 Avoided</div>
-                  </div>
-                </div>
+                  )}
 
-                <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex items-center gap-4">
-                  <div className="w-16 h-16 flex items-center justify-center shrink-0">
-                    <Droplet3D size={44} />
-                  </div>
-                  <div>
-                    <div className="font-measure text-2xl font-bold text-[#1d352a]">
-                      {hydrated ? usage.totalWaterSavedLiters : 0} L
+                  {activeWalkthrough === "desk" && (
+                    <div className="flex flex-col items-center justify-center gap-4 my-auto py-2">
+                      <div className="flex flex-wrap items-end justify-center gap-5">
+                        <div className="w-7 h-44 rounded-sm bg-gradient-to-b from-[#f1f5f9] via-white to-[#e2e8f0] border border-[#cbd5e1] shadow-xs flex flex-col justify-between py-2 px-1">
+                          {[0, 5, 10, 15, 20, 25, 30].map((cm) => (
+                            <div key={cm} className="flex items-center gap-0.5">
+                              <span className="w-2 h-px bg-[#475569]" />
+                              <span className="font-measure text-[6px] text-[#475569] leading-none">
+                                {cm}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="w-36 h-48 rounded-[3px] bg-white border border-[#cde0ca] shadow-md p-3 flex flex-col justify-between">
+                          <span className="font-measure text-[8.5px] text-[#15803d] font-bold">
+                            YOUR SHEET (A4)
+                          </span>
+                          <div className="space-y-1.5">
+                            <div className="h-2 w-4/5 bg-[#d7e5d4] rounded" />
+                            <div className="h-1.5 w-full bg-[#ebf2e9] rounded" />
+                            <div className="h-16 w-full rounded bg-[#f4fbf6] border border-[#bbf7d0]" />
+                          </div>
+                          <span className="font-measure text-[8px] text-[#52685d]">210 × 297 mm</span>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          <div className="w-28 h-[72px] rounded-xl bg-gradient-to-br from-[#fff5eb] to-[#ffedd5] border border-[#fdba74] p-2.5 flex flex-col justify-between shadow-xs">
+                            <span className="w-5 h-3.5 rounded-xs bg-[#fbbf24]/75 border border-[#d97706]" />
+                            <span className="font-measure text-[8.5px] font-bold text-[#9a3412]">
+                              Card · 85.6 mm
+                            </span>
+                          </div>
+                          <div className="w-28 h-12 rounded-xl bg-white border border-[#cbd5e1] px-2.5 py-2 flex items-center justify-between shadow-xs">
+                            <span className="w-2 h-7 rounded-full bg-[#334155]" />
+                            <div className="text-right">
+                              <div className="font-measure text-[8px] font-bold text-[#1d352a]">
+                                Phone
+                              </div>
+                              <div className="font-measure text-[8px] text-[#52685d]">154 mm</div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                        <span className="rounded-full bg-white border border-[#dce7d8] px-3 py-1 font-semibold text-[#1d352a]">
+                          Drag & rotate props freely
+                        </span>
+                        <span className="rounded-full bg-[#fff5eb] border border-[#fdba74] px-3 py-1 font-measure font-bold text-[#9a3412]">
+                          1:1 WebGL Scale
+                        </span>
+                      </div>
                     </div>
-                    <div className="text-xs font-semibold text-[#52685d]">Pulp Water Saved</div>
+                  )}
+
+                  {activeWalkthrough === "ruler" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center my-auto py-1">
+                      <div className="sm:col-span-7 mx-auto w-full max-w-[260px] rounded-lg bg-white border border-[#cde0ca] shadow-md overflow-hidden">
+                        <div className="h-4 bg-[#f7faf5] border-b border-[#cde0ca] flex pl-4">
+                          {[0, 4, 8, 12, 16, 20].map((cm) => (
+                            <div
+                              key={cm}
+                              className="flex-1 border-l border-[#94a3b8]/70 font-measure text-[7px] text-[#3d5448] pl-0.5 leading-4"
+                            >
+                              {cm}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex">
+                          <div className="w-4 bg-[#f7faf5] border-r border-[#cde0ca] flex flex-col">
+                            {[0, 5, 10, 15, 20, 25].map((cm) => (
+                              <div
+                                key={cm}
+                                className="flex-1 border-t border-[#94a3b8]/70 font-measure text-[6.5px] text-[#3d5448] pl-0.5 pt-0.5"
+                              >
+                                {cm}
+                              </div>
+                            ))}
+                          </div>
+                          <div className="flex-1 p-3 relative min-h-[170px] space-y-2">
+                            <div className="h-2 w-2/3 rounded bg-[#d7e5d4]" />
+                            <div className="h-1.5 w-full rounded bg-[#ebf2e9]" />
+                            <div className="h-1.5 w-5/6 rounded bg-[#ebf2e9]" />
+                            <div className="relative mt-2 h-20 rounded border-2 border-[#ea580c] bg-[#ea580c]/12 flex items-center justify-center">
+                              <span className="rounded-full bg-white border border-[#fdba74] px-2.5 py-0.5 font-measure text-[9.5px] font-bold text-[#9a3412] shadow-2xs">
+                                118.4 × 64.2 mm
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-3/4 rounded bg-[#ebf2e9]" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-5 space-y-2.5">
+                        <div className="rounded-xl bg-white border border-[#dce7d8] p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-bold text-[#1d352a]">Card Calibration</span>
+                            <span className="font-measure text-[10px] font-bold text-[#16a34a] bg-[#ecfdf3] px-2 py-0.5 rounded-full">
+                              Locked
+                            </span>
+                          </div>
+                          <div className="w-full aspect-[85.6/53.98] rounded-xl border-2 border-dashed border-[#16a34a] bg-gradient-to-br from-[#f7faf5] via-white to-[#ecfdf3] p-3.5 flex flex-col justify-between">
+                            <div className="flex items-center justify-between">
+                              <span className="w-7 h-5 rounded-[4px] bg-gradient-to-br from-[#fcd34d] to-[#f59e0b] border border-[#d97706]/70 shadow-2xs" />
+                              <span className="font-measure text-[9px] font-bold tracking-wider uppercase text-[#15803d]">
+                                ISO ID-1
+                              </span>
+                            </div>
+                            <div className="space-y-0.5">
+                              <div className="font-measure text-xs font-bold text-[#1d352a]">
+                                85.6 × 54.0 mm
+                              </div>
+                              <div className="text-[10px] text-[#52685d]">
+                                Standard credit / student card
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#fff5eb] border border-[#fdba74] p-2.5 text-[11px] font-semibold text-[#9a3412]">
+                          Drag caliper box to read exact printed mm
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeWalkthrough === "camera" && (
+                    <div className="flex flex-col items-center justify-center gap-3 my-auto py-1">
+                      <div className="w-full max-w-[380px] rounded-xl bg-gradient-to-br from-[#e9f2e6] via-[#f4f8f2] to-[#f8eee3] border border-[#cde0ca] p-4 relative overflow-hidden">
+                        <div className="flex items-center justify-between text-[10px] mb-3">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white/95 border border-[#cde0ca] px-2.5 py-0.5 font-semibold text-[#15803d]">
+                            <Camera className="size-3" />
+                            Live Full-Screen Feed
+                          </span>
+                          <span className="font-measure font-bold text-[#52685d]">
+                            A4 Corner Guide
+                          </span>
+                        </div>
+
+                        <div className="mx-auto w-48 aspect-[297/210] border-2 border-dashed border-[#16a34a] bg-[#16a34a]/6 relative flex items-center justify-center p-2.5">
+                          <span className="absolute -top-0.5 -left-0.5 w-3.5 h-3.5 border-t-[3px] border-l-[3px] border-[#16a34a]" />
+                          <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 border-t-[3px] border-r-[3px] border-[#16a34a]" />
+                          <span className="absolute -bottom-0.5 -left-0.5 w-3.5 h-3.5 border-b-[3px] border-l-[3px] border-[#16a34a]" />
+                          <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 border-b-[3px] border-r-[3px] border-[#16a34a]" />
+                          <div className="w-full h-full bg-white/90 border-2 border-[#ea580c] p-2 flex flex-col justify-between shadow-sm">
+                            <div className="space-y-1">
+                              <div className="h-1.5 w-2/3 bg-[#1d352a]/20 rounded" />
+                              <div className="h-1 w-full bg-[#dce7d8] rounded" />
+                            </div>
+                            <div className="h-8 rounded bg-[#ecfdf3] border border-[#bbf7d0]" />
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex items-center justify-between gap-3 text-[10px] font-measure text-[#3d5448]">
+                          <span>Scale: 68%</span>
+                          <div className="flex-1 h-1.5 rounded-full bg-[#dce7d8] overflow-hidden">
+                            <div className="w-2/3 h-full bg-[#ea580c] rounded-full" />
+                          </div>
+                          <span>Opacity: 75%</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="mt-4 pt-3 border-t border-[#d6e4d3] flex flex-wrap items-center justify-between gap-2 text-xs text-[#52685d]">
+                    <span>Runs locally via WebGL & Canvas</span>
+                    <span className="font-measure font-semibold text-[#15803d]">
+                      0 bytes uploaded
+                    </span>
                   </div>
                 </div>
               </div>
@@ -407,105 +741,307 @@ export function HomeLanding() {
           </div>
         </section>
 
-        {/* PRINT STANDARDS ANATOMY & GUIDE */}
-        <section id="standards" className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-            <div className="lg:col-span-5 space-y-6">
-              <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] leading-[1.08] text-[#1d352a]">
-                Built-in print standards, so you never guess millimeters.
-              </h2>
-              <p className="text-sm sm:text-base text-[#52685d] leading-relaxed">
-                Starts unbound by default and unlocks 9 printer profiles (including custom mm inputs), 8 binding standards, 8 one-click presets, and live print-shop cost estimation inside Studio.
-              </p>
+        <section id="pricing" className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-22">
+          <div className="max-w-3xl mx-auto text-center space-y-4 mb-10">
+            <span className="font-measure text-xs font-bold uppercase tracking-wider text-[#ea580c]">
+              SIMPLE PRICING
+            </span>
+            <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#1d352a]">
+              Start free every day. Upgrade when you print more.
+            </h2>
+            <p className="text-sm sm:text-base text-[#52685d]">
+              Every tier keeps your files 100% browser-local. Upgrade anytime or stay free with 3 daily runs, Green Coins, and 5-second sponsor spots.
+            </p>
 
-              <div className="sheet-card rounded-2xl p-5 bg-white">
-                <div className="flex items-center justify-between font-measure text-[11px] text-[#52685d] mb-3">
-                  <span>Sheet Failure Map</span>
-                  <span>ISO A4 · 210 × 297 mm</span>
-                </div>
-                <svg
-                  viewBox="0 0 320 230"
-                  className="w-full h-auto"
-                  role="img"
-                  aria-label="Diagram of physical printer danger zones on an A4 sheet"
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#e2e8f0] p-1.5 shadow-xs">
+              <button
+                type="button"
+                onClick={() => setAnnual(false)}
+                className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-colors cursor-pointer ${
+                  !annual ? "bg-[#16a34a] text-white shadow-xs" : "text-[#52685d] hover:text-[#1d352a]"
+                }`}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnnual(true)}
+                className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-colors flex items-center gap-2 cursor-pointer ${
+                  annual ? "bg-[#ea580c] text-white shadow-xs" : "text-[#52685d] hover:text-[#1d352a]"
+                }`}
+              >
+                <span>Yearly</span>
+                <span
+                  className={`font-measure text-[11px] px-2 py-0.5 rounded-full font-bold transition-colors ${
+                    annual
+                      ? "bg-white/20 text-white"
+                      : "bg-[#ffedd5] text-[#9a3412]"
+                  }`}
                 >
-                  <rect
-                    x="18"
-                    y="12"
-                    width="156"
-                    height="206"
-                    rx="2"
-                    fill="#fafcf9"
-                    stroke="#16a34a"
-                    strokeWidth="1.5"
-                  />
-                  <rect x="18" y="12" width="22" height="206" fill="#f97316" fillOpacity="0.2" />
-                  <line
-                    x1="40"
-                    y1="12"
-                    x2="40"
-                    y2="218"
-                    stroke="#ea580c"
-                    strokeWidth="1.2"
-                    strokeDasharray="3 2"
-                  />
-                  <rect x="18" y="198" width="156" height="20" fill="#f97316" fillOpacity="0.24" />
-                  <line
-                    x1="18"
-                    y1="198"
-                    x2="174"
-                    y2="198"
-                    stroke="#ea580c"
-                    strokeWidth="1.2"
-                    strokeDasharray="3 2"
-                  />
-                  <rect
-                    x="44"
-                    y="24"
-                    width="118"
-                    height="168"
-                    fill="#dcfce7"
-                    fillOpacity="0.55"
-                    stroke="#16a34a"
-                    strokeWidth="1.2"
-                    strokeDasharray="4 3"
-                  />
-                  <text
-                    x="103"
-                    y="110"
-                    textAnchor="middle"
-                    fill="#15803d"
-                    fontSize="10"
-                    fontWeight="600"
-                    fontFamily="var(--font-measure), monospace"
-                  >
-                    SAFE ZONE
-                  </text>
-                  <line x1="29" y1="54" x2="190" y2="54" stroke="#52685d" strokeWidth="1" />
-                  <circle cx="29" cy="54" r="2.5" fill="#ea580c" />
-                  <text x="196" y="51" fill="#1d352a" fontSize="10" fontWeight="700">
-                    15–26 mm Spine
-                  </text>
-                  <text x="196" y="64" fill="#52685d" fontSize="9">
-                    Spiral holes & glue curve
-                  </text>
-                  <line x1="162" y1="120" x2="190" y2="120" stroke="#52685d" strokeWidth="1" />
-                  <circle cx="162" cy="120" r="2.5" fill="#16a34a" />
-                  <text x="196" y="117" fill="#1d352a" fontSize="10" fontWeight="700">
-                    5 mm Edge Guard
-                  </text>
-                  <text x="196" y="130" fill="#52685d" fontSize="9">
-                    Non-printable tray border
-                  </text>
-                  <line x1="118" y1="208" x2="190" y2="208" stroke="#52685d" strokeWidth="1" />
-                  <circle cx="118" cy="208" r="2.5" fill="#ea580c" />
-                  <text x="196" y="205" fill="#1d352a" fontSize="10" fontWeight="700">
-                    12.7 mm Roller Band
-                  </text>
-                  <text x="196" y="218" fill="#52685d" fontSize="9">
-                    Clips bottom page numbers
-                  </text>
-                </svg>
+                  -25%
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {checkoutBanner && (
+            <div className="max-w-3xl mx-auto mb-6 rounded-xl bg-[#ecfdf3] border border-[#bbf7d0] px-4 py-3 text-xs sm:text-sm text-[#166534] flex items-center gap-2.5">
+              <ShieldCheck className="size-4 text-[#16a34a] shrink-0" />
+              <span>{checkoutBanner}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+            <div className="rounded-3xl bg-white border border-[#e2e8f0] p-8 flex flex-col justify-between shadow-[0_6px_24px_rgba(15,23,42,0.03)]">
+              <div>
+                <span className="font-measure text-[11px] font-bold uppercase tracking-wider text-[#64748b] bg-[#f1f5f9] px-2.5 py-1 rounded-full inline-block">
+                  Starter
+                </span>
+
+                <div className="mt-4">
+                  <h3 className="font-display text-2xl font-extrabold text-[#1d352a]">Starter</h3>
+                  <p className="text-sm text-[#52685d] mt-1.5 leading-relaxed">
+                    For everyday college assignments, resumes, and home inkjet checks.
+                  </p>
+                </div>
+
+                <div className="mt-6 flex items-baseline gap-1.5">
+                  <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                    $0
+                  </span>
+                  <span className="text-sm text-[#64748b]">/ forever</span>
+                </div>
+
+                <ul className="mt-6 pt-6 border-t border-[#edf2f7] space-y-3 text-sm text-[#334155]">
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>3 fresh preflight & Auto-Fix runs daily</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>All 5 Studio views (2D, 3D Book, 3D Desk, 1:1, Camera)</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>Earn Green Coins + unlock extra runs via sponsor spots</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>All 9 printer profiles & custom mm margins</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="mt-8 pt-2">
+                <Link
+                  href="/studio"
+                  className="w-full h-12 rounded-full border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] text-[#475569] font-bold text-sm flex items-center justify-center transition-colors"
+                >
+                  Start Free
+                </Link>
+              </div>
+            </div>
+
+            <div
+              className={`group rounded-3xl bg-white border-2 border-[#e2e8f0] p-8 flex flex-col justify-between shadow-[0_10px_32px_rgba(15,23,42,0.05)] transition-all duration-200 hover:-translate-y-1 ${
+                annual
+                  ? "hover:border-[#ea580c] hover:shadow-[0_22px_44px_-14px_rgba(234,88,12,0.24)]"
+                  : "hover:border-[#16a34a] hover:shadow-[0_22px_44px_-14px_rgba(22,163,74,0.24)]"
+              }`}
+            >
+              <div>
+                <span
+                  className={`font-measure text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full inline-block transition-colors ${
+                    annual
+                      ? "bg-[#fff5eb] text-[#9a3412]"
+                      : "bg-[#ecfdf3] text-[#15803d]"
+                  }`}
+                >
+                  Most Popular
+                </span>
+
+                <div className="mt-4">
+                  <h3 className="font-display text-2xl font-extrabold text-[#1d352a]">Pro</h3>
+                  <p className="text-sm text-[#52685d] mt-1.5 leading-relaxed">
+                    Unlimited theses, lab manuals, portfolios, and 300 DPI photo labs.
+                  </p>
+                </div>
+
+                <div className="mt-6 flex items-baseline gap-1.5">
+                  <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                    {studentPrice}
+                  </span>
+                  <span className="text-sm text-[#64748b]">/ month</span>
+                </div>
+
+                <ul className="mt-6 pt-6 border-t border-[#edf2f7] space-y-3 text-sm text-[#334155]">
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>Unlimited PDF, Word (.docx) & Photo Lab runs</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>8-Up 300 DPI 4×6 Passport Photo Sheet export</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>Spiral, Soft-Bind & University Thesis Auto-Fix</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>Zero sponsor ads + 2x Green Coins rewards</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="mt-8 pt-2">
+                <Button
+                  size="lg"
+                  variant="outline"
+                  disabled={loadingPlan === "student" || usage.planTier === "student"}
+                  onClick={() => void handleCheckout("student")}
+                  className={`w-full h-12 rounded-full border-[#cbd5e1] bg-white text-[#1d352a] font-bold gap-2 transition-colors duration-200 pressable ${
+                    annual
+                      ? "group-hover:bg-[#ea580c] group-hover:text-white group-hover:border-[#ea580c] hover:bg-[#f97316] hover:text-white hover:border-[#f97316]"
+                      : "group-hover:bg-[#16a34a] group-hover:text-white group-hover:border-[#16a34a] hover:bg-[#15803d] hover:text-white hover:border-[#15803d]"
+                  }`}
+                >
+                  <Rocket className="size-4" />
+                  <span>
+                    {usage.planTier === "student"
+                      ? "Active Plan"
+                      : loadingPlan === "student"
+                        ? "Preparing checkout..."
+                        : "Upgrade to Pro"}
+                  </span>
+                </Button>
+              </div>
+            </div>
+
+            <div
+              className={`group rounded-3xl bg-white border-2 border-[#e2e8f0] p-8 flex flex-col justify-between shadow-[0_10px_32px_rgba(15,23,42,0.05)] transition-all duration-200 hover:-translate-y-1 ${
+                annual
+                  ? "hover:border-[#ea580c] hover:shadow-[0_22px_44px_-14px_rgba(234,88,12,0.24)]"
+                  : "hover:border-[#16a34a] hover:shadow-[0_22px_44px_-14px_rgba(22,163,74,0.24)]"
+              }`}
+            >
+              <div>
+                <span className="font-measure text-[11px] font-bold uppercase tracking-wider text-[#64748b] bg-[#f1f5f9] px-2.5 py-1 rounded-full inline-block">
+                  Business
+                </span>
+
+                <div className="mt-4">
+                  <h3 className="font-display text-2xl font-extrabold text-[#1d352a]">Business</h3>
+                  <p className="text-sm text-[#52685d] mt-1.5 leading-relaxed">
+                    Counter speed and commercial bleed precision for print shops and photo labs.
+                  </p>
+                </div>
+
+                <div className="mt-6 flex items-baseline gap-1.5">
+                  <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                    {shopPrice}
+                  </span>
+                  <span className="text-sm text-[#64748b]">/ month</span>
+                </div>
+
+                <ul className="mt-6 pt-6 border-t border-[#edf2f7] space-y-3 text-sm text-[#334155]">
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>Everything in Pro</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>Commercial 6 mm Bleed & Hairline Trim Marks</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>Duplex odd/even mirrored spine imposition</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
+                    <span>Multi-counter Print Shop Instruction Cards</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="mt-8 pt-2">
+                <Button
+                  size="lg"
+                  variant="outline"
+                  disabled={loadingPlan === "printshop" || usage.planTier === "printshop"}
+                  onClick={() => void handleCheckout("printshop")}
+                  className={`w-full h-12 rounded-full border-[#cbd5e1] bg-white text-[#1d352a] font-bold gap-2 transition-colors duration-200 pressable ${
+                    annual
+                      ? "group-hover:bg-[#ea580c] group-hover:text-white group-hover:border-[#ea580c] hover:bg-[#f97316] hover:text-white hover:border-[#f97316]"
+                      : "group-hover:bg-[#16a34a] group-hover:text-white group-hover:border-[#16a34a] hover:bg-[#15803d] hover:text-white hover:border-[#15803d]"
+                  }`}
+                >
+                  <Rocket className="size-4" />
+                  <span>
+                    {usage.planTier === "printshop"
+                      ? "Active Plan"
+                      : loadingPlan === "printshop"
+                        ? "Preparing checkout..."
+                        : "Upgrade to Business"}
+                  </span>
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-8 rounded-2xl bg-white border border-[#dce7d8] p-6 sm:p-7 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+            <div className="flex items-start gap-4 flex-1 min-w-0">
+              <GoldCoin3D size={44} />
+              <div className="space-y-1 flex-1 min-w-0">
+                <h3 className="font-display text-base sm:text-lg font-extrabold text-[#1d352a]">
+                  How Green Coins work
+                </h3>
+                <p className="text-xs sm:text-sm text-[#52685d] leading-relaxed">
+                  Every time you inspect a PDF, Word document, or photo in Studio, you earn <strong className="text-[#1d352a]">+3 Green Coins</strong> automatically. Once your daily runs reach 0/3, redeem <strong className="text-[#1d352a]">15 Green Coins</strong> per run to top up your credits and keep printing mistake-free.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 w-full lg:w-auto shrink-0">
+              <div className="rounded-xl bg-[#f7faf5] border border-[#dce7d8] px-4 py-2.5 text-center min-w-[120px]">
+                <div className="font-measure text-base font-bold text-[#15803d]">+3 Coins</div>
+                <div className="text-[11px] text-[#52685d] mt-0.5">Per file check</div>
+              </div>
+              <div className="rounded-xl bg-[#fff7ed] border border-[#fed7aa] px-4 py-2.5 text-center min-w-[120px]">
+                <div className="font-measure text-base font-bold text-[#ea580c]">15 Coins</div>
+                <div className="text-[11px] text-[#52685d] mt-0.5">Redeem +1 run</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="standards" className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-22">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-5 space-y-4">
+              <span className="font-measure text-xs font-bold uppercase tracking-wider text-[#16a34a]">
+                PRINT STANDARDS FAQ
+              </span>
+              <h2 className="font-display text-3xl font-extrabold tracking-[-0.03em] text-[#1d352a]">
+                Straight answers on margins, binding, and privacy.
+              </h2>
+              <p className="text-sm text-[#52685d] leading-relaxed">
+                Starts unbound by default so your file is never boxed in unnecessarily, then unlocks 9 printer profiles, 8 binding standards, and dedicated Photo Lab crop & color tools inside Studio.
+              </p>
+              <div className="pt-2 flex flex-wrap gap-3">
+                <Link
+                  href="/studio"
+                  className="inline-flex items-center gap-2 h-11 px-6 rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold text-sm shadow-sm transition-colors"
+                >
+                  <span>Open Preflight Studio</span>
+                  <ArrowRight className="size-4" />
+                </Link>
+                <Link
+                  href="/pricing"
+                  className="inline-flex items-center gap-2 h-11 px-5 rounded-full bg-white border border-[#cde0ca] hover:bg-[#ecfdf3] text-[#1d352a] font-bold text-sm transition-colors"
+                >
+                  <Layers className="size-4 text-[#16a34a]" />
+                  <span>Full Plan Matrix</span>
+                </Link>
               </div>
             </div>
 
@@ -513,32 +1049,27 @@ export function HomeLanding() {
               <Accordion defaultValue={["q1"]} className="w-full">
                 <AccordionItem value="q1">
                   <AccordionTrigger className="text-base font-bold text-[#1d352a]">
-                    Why do bottom page numbers disappear on home and campus printers?
+                    Do my confidential PDFs or photos ever leave my device?
                   </AccordionTrigger>
                   <AccordionContent className="text-sm text-[#52685d] leading-relaxed">
-                    Consumer inkjets (HP DeskJet, Canon PIXMA, Epson EcoTank) hold the trailing bottom{" "}
-                    <span className="font-measure text-[#1d352a]">12.7 mm</span>{" "}
-                    under feed rollers while finishing a sheet. Any footer inside that strip cannot receive ink.
+                    Never. All PDF rendering, Word (.docx) layout inspection, 3D desk mapping, and Auto-Fix PDF/image exports happen locally inside your browser memory with zero server uploads.
                   </AccordionContent>
                 </AccordionItem>
                 <AccordionItem value="q2">
                   <AccordionTrigger className="text-base font-bold text-[#1d352a]">
-                    How does Prepress handle double-sided spiral or soft-bound books?
+                    Why do bottom page numbers disappear on home and campus printers?
                   </AccordionTrigger>
                   <AccordionContent className="text-sm text-[#52685d] leading-relaxed">
-                    In Double-Sided mode, odd pages bind on the left and even pages bind on the right. Prepress checks alternating margins on every single page, previews the facing spread in{" "}
-                    <span className="font-measure text-[#1d352a]">3D Bound Book</span>{" "}
-                    view, and mirrors content shifts automatically when exporting your corrected PDF.
+                    Consumer inkjets (HP DeskJet, Canon PIXMA, Epson EcoTank) hold the trailing bottom{" "}
+                    <span className="font-measure text-[#1d352a]">12.7 mm</span> under feed rollers while ejecting a sheet. Prepress highlights this zone and shifts footers safely clear during Auto-Fix.
                   </AccordionContent>
                 </AccordionItem>
                 <AccordionItem value="q3">
                   <AccordionTrigger className="text-base font-bold text-[#1d352a]">
-                    What happens when I upload a file on the Home page?
+                    How is Photo Lab Studio different from Document Studio?
                   </AccordionTrigger>
                   <AccordionContent className="text-sm text-[#52685d] leading-relaxed">
-                    Your file stays strictly in browser RAM and opens directly inside the dedicated{" "}
-                    <span className="font-measure text-[#1d352a]">/studio</span>{" "}
-                    workspace with page-by-page thumbnails, presets, live cost estimator, and print-shop counter instructions.
+                    When you upload a photo, Studio automatically switches to Photo Lab mode — hiding book binding and duplex controls while unlocking 4×6, 5×7, 8×10, and 8-Up Passport layouts, Crop Pan X/Y sliders, Brightness/Contrast, Warm/B&W studio looks, and Glossy/Luster/Matte finish previews.
                   </AccordionContent>
                 </AccordionItem>
                 <AccordionItem value="q4">
@@ -546,56 +1077,12 @@ export function HomeLanding() {
                     Can I use Prepress without paying a subscription?
                   </AccordionTrigger>
                   <AccordionContent className="text-sm text-[#52685d] leading-relaxed">
-                    Yes. Every visitor gets 3 free daily runs, earns Green Coins for every check, and can unlock extra runs by redeeming 30 coins or watching a 5-second sponsor spot.
+                    Yes. Every visitor gets 3 free daily runs, earns +3 Green Coins for every file check, and can redeem 15 Green Coins or watch a 5-second sponsor spot for extra runs anytime.
                   </AccordionContent>
                 </AccordionItem>
               </Accordion>
             </div>
           </div>
-        </section>
-
-        {/* BRIGHT LIGHT-GREEN & ORANGE UPGRADE BAND */}
-        <section className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-20">
-          <MetallicCard variant="mint-glass" className="p-8 sm:p-11">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="lg:col-span-8 space-y-3">
-                <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#1d352a]">
-                  Ready for unlimited runs, 8-up passport sheets, and commercial bleed?
-                </h2>
-                <p className="text-sm sm:text-base text-[#4a6156] max-w-2xl">
-                  Explore our Starter, Student & Creator, and Print Shop Pro tiers with instant Dodo Payments checkout and zero server file retention.
-                </p>
-                <div className="flex flex-wrap gap-x-6 gap-y-2 pt-2 text-xs font-semibold text-[#15803d]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Check className="size-3.5" /> 3 Free Runs Daily
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Check className="size-3.5" /> Redeem Green Coins or Watch Ad
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Check className="size-3.5" /> Powered by Dodo Payments
-                  </span>
-                </div>
-              </div>
-              <div className="lg:col-span-4 flex flex-col sm:flex-row lg:flex-col gap-3">
-                <Link
-                  href="/pricing"
-                  className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl bg-[#16a34a] hover:bg-[#15803d] text-white font-bold text-sm transition-transform active:scale-95 shadow-sm"
-                >
-                  <span>View Upgrade Page</span>
-                  <ArrowRight className="size-4" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => void loadSampleReport(true)}
-                  className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl bg-white hover:bg-[#fff5eb] border border-[#fdba74] text-[#c2410c] font-bold text-sm transition-colors cursor-pointer"
-                >
-                  <Layers className="size-4 text-[#f97316]" />
-                  <span>Launch Studio with Sample</span>
-                </button>
-              </div>
-            </div>
-          </MetallicCard>
         </section>
       </main>
 

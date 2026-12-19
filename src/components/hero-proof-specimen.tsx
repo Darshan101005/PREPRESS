@@ -8,12 +8,6 @@ interface HeroProofSpecimenProps {
   isAnalyzing: boolean;
 }
 
-/**
- * Signature Hero Moment:
- * A physical A4 proof sheet with a real-time clip-path comparison slider
- * showing Raw Misprint Traps (left) vs Prepress Auto-Fixed Print-Ready Layout (right),
- * which also doubles as a live drop target for any PDF, Word (.docx), or Photo.
- */
 export function HeroProofSpecimen({
   onDropFile,
   isAnalyzing,
@@ -45,22 +39,18 @@ export function HeroProofSpecimen({
       }}
       className="relative rounded-2xl drafting-mat p-4 sm:p-6 border border-[#d6ddd0] select-none"
     >
-      {/* Top Millimeter Measurement Strip */}
       <div className="flex items-center justify-between text-[11px] font-measure text-[#4e5d55] mb-3 px-1">
         <span>ISO A4 · 210 × 297 mm</span>
         <span className="hidden sm:inline">Drag divider to inspect Auto-Fix</span>
         <span>300 DPI</span>
       </div>
 
-      {/* Physical Paper Stack Container */}
       <div className="relative mx-auto max-w-[440px]">
-        {/* Second stacked archival sheet underneath for physical paper depth */}
         <div
           aria-hidden="true"
           className="absolute inset-0 translate-x-2 translate-y-2 rounded-[4px] bg-[#eceee6] border border-[#d4dbce]"
         />
 
-        {/* Interactive Split-Proof A4 Sheet */}
         <div
           ref={frameRef}
           role="slider"
@@ -95,9 +85,7 @@ export function HeroProofSpecimen({
           }}
           className="relative aspect-[210/274] w-full rounded-[4px] bg-white sheet-elevated overflow-hidden cursor-ew-resize touch-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#15803d]"
         >
-          {/* LAYER A (Base): PRINT-PROOF AUTO-FIXED SHEET (Right side visible) */}
           <div className="absolute inset-0 bg-white">
-            {/* Clean 15 mm Spiral Binding Zone on Left (Text sits safely clear of holes!) */}
             <div className="absolute inset-y-0 left-0 w-[11%] bg-[#ecfdf3]/60 border-r border-dashed border-[#15803d]/50 flex flex-col justify-evenly items-center py-4">
               {Array.from({ length: 13 }).map((_, i) => (
                 <span
@@ -107,10 +95,8 @@ export function HeroProofSpecimen({
               ))}
             </div>
 
-            {/* Safe Green Registration Margin Frame */}
             <div className="absolute top-[6%] bottom-[8.5%] left-[13.5%] right-[6.5%] border border-dashed border-[#15803d]/55 pointer-events-none" />
 
-            {/* Cleanly Shifted Document Content */}
             <div className="absolute top-[9%] bottom-[10%] left-[16.5%] right-[9.5%] flex flex-col justify-between">
               <div className="space-y-3">
                 <div className="flex items-center justify-between border-b border-[#dde3d7] pb-2">
@@ -131,7 +117,6 @@ export function HeroProofSpecimen({
                   </p>
                 </div>
 
-                {/* Schematic Diagram Box */}
                 <div className="rounded border border-[#15803d]/35 bg-[#f4fbf6] p-2.5 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[9px] font-semibold text-[#14532d]">
@@ -159,7 +144,6 @@ export function HeroProofSpecimen({
                 </div>
               </div>
 
-              {/* Safely Raised Page Number */}
               <div className="flex items-center justify-between pt-2 border-t border-[#eceee6]">
                 <span className="font-measure text-[8.5px] text-[#15803d]">
                   Footer 18 mm · Clear
@@ -171,12 +155,10 @@ export function HeroProofSpecimen({
             </div>
           </div>
 
-          {/* LAYER B (Clipped Top): RAW UNCHECKED FILE WITH REAL PRINT MISTAKES (Left side visible) */}
           <div
             style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
             className="absolute inset-0 bg-[#fffdfb]"
           >
-            {/* Orange Danger Binding Gutter Overlapping Text */}
             <div className="absolute inset-y-0 left-0 w-[11%] bg-[#ea580c]/18 border-r-2 border-[#ea580c] flex flex-col justify-evenly items-center py-4 z-10">
               {Array.from({ length: 13 }).map((_, i) => (
                 <span
@@ -186,14 +168,12 @@ export function HeroProofSpecimen({
               ))}
             </div>
 
-            {/* Bottom 12.7 mm Inkjet Roller Clip Zone */}
             <div className="absolute inset-x-0 bottom-0 h-[7.2%] bg-[#ea580c]/22 border-t border-dashed border-[#ea580c] z-10 flex items-center justify-start pl-[13%]">
               <span className="font-measure text-[8.5px] font-semibold text-[#9a3412] bg-white/90 px-1.5 py-0.5 rounded">
                 12.7 mm Roller Cutoff
               </span>
             </div>
 
-            {/* Raw Colliding Content (Too far left -> Punched! Footer too low -> Clipped!) */}
             <div className="absolute top-[8%] bottom-[2%] left-[5%] right-[5%] flex flex-col justify-between">
               <div className="space-y-3">
                 <div className="flex items-center justify-between border-b border-[#f0dfd4] pb-2">
@@ -241,7 +221,6 @@ export function HeroProofSpecimen({
                 </div>
               </div>
 
-              {/* Clipped Page Number Sitting Inside the Bottom Roller Band */}
               <div className="flex items-center justify-end pr-2 pb-0.5">
                 <span className="font-measure text-[9px] font-semibold text-[#9a3412] line-through decoration-[#ea580c]">
                   Page 14 of 42
@@ -250,7 +229,6 @@ export function HeroProofSpecimen({
             </div>
           </div>
 
-          {/* Interactive Vertical Comparison Divider + Tactile Orange/Green Handle */}
           <div
             style={{ left: `${splitPct}%` }}
             className="absolute inset-y-0 w-[2px] -ml-[1px] bg-[#16a34a] z-20 pointer-events-none"
@@ -258,7 +236,6 @@ export function HeroProofSpecimen({
             <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-8 rounded-full bg-[#ea580c] text-white shadow-md flex items-center justify-center border-2 border-white">
               <GripVertical className="size-3.5" />
             </div>
-            {/* Top Status Labels Attached to Divider */}
             <div className="absolute top-2.5 right-2.5 rounded-md bg-[#ea580c] text-white px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shadow-xs">
               Before
             </div>
@@ -267,7 +244,6 @@ export function HeroProofSpecimen({
             </div>
           </div>
 
-          {/* Drag-Drop File Hover Veil (Bright Frosted Mint-Glass) */}
           {(isFileHover || isAnalyzing) && (
             <div className="absolute inset-0 z-30 bg-[#ecfdf3]/92 backdrop-blur-xs flex flex-col items-center justify-center text-[#1d352a] p-6 text-center gap-2.5">
               <Upload className="size-7 text-[#16a34a]" />
@@ -282,7 +258,6 @@ export function HeroProofSpecimen({
         </div>
       </div>
 
-      {/* Bottom Metric Strip */}
       <div className="mt-4 flex items-center justify-between text-[11px] text-[#4e5d55] px-1">
         <span className="inline-flex items-center gap-1.5">
           <span className="size-2 rounded-full bg-[#ea580c]" />
