@@ -8,10 +8,6 @@ interface MetallicCardProps {
   className?: string;
 }
 
-/**
- * Luminous Sunlit Satin-Paper & Frosted-Glass Tilt Card (Zero Dark Shades).
- * Tracks cursor position to cast subtle pearlescent light sheen and gentle 3D physical tilt.
- */
 export function MetallicCard({
   children,
   variant = "pearl",

@@ -47,7 +47,7 @@
 }
 
 :root {
-  /* Luminous Sunlit Paper + Fresh Light Green + Warm Signal Orange (Zero Deep Black!) */
+
   --background: #f7faf5;
   --foreground: #1d352a;
   --card: #ffffff;
@@ -73,6 +73,9 @@
   --chart-5: #15803d;
   --radius: 0.75rem;
 
+  --orange-primary: #ea580c;
+  --orange-hover: #f97316;
+  --orange-link: #9a3412;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
@@ -123,7 +126,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Tactile Bright Paper Surface */
 .sheet-card {
   background-color: #ffffff;
   border: 1px solid #dce7d8;
@@ -136,7 +138,6 @@
     0 18px 40px -18px rgba(29, 53, 42, 0.11);
 }
 
-/* Frosted Sunlit Glass Navigation Bar */
 .glass-bar {
   background: rgba(247, 250, 245, 0.85);
   backdrop-filter: blur(16px);
@@ -144,7 +145,6 @@
   border-bottom: 1px solid rgba(22, 163, 74, 0.12);
 }
 
-/* Bright Drafting Blueprint Mat behind Inspection Sheets */
 .drafting-mat {
   background-color: #eef4ec;
   background-image:
@@ -173,6 +173,32 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #96b891;
+}
+
+@keyframes liquid-meniscus {
+  0% {
+    transform: translateY(0%);
+  }
+  100% {
+    transform: translateY(-50%);
+  }
+}
+
+@keyframes liquid-sheen {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+
+.animate-liquid-meniscus {
+  animation: liquid-meniscus 1.6s linear infinite;
+}
+
+.animate-liquid-sheen {
+  animation: liquid-sheen 1.8s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
