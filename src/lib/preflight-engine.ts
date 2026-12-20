@@ -7,8 +7,12 @@ import {
   mmToCm,
   PrintSettings,
   ptToMm,
-  twipsToMm,
 } from "./print-standards";
+import {
+  parseDocxDocument,
+  probeDocxDimensionsMm,
+  renderDocxToCanvases,
+} from "./docx-layout";
 
 export type FileKind = "pdf" | "docx" | "image";
 export type IssueSeverity = "critical" | "warning" | "tip" | "pass";
@@ -258,7 +262,6 @@ function inspectCanvasForCollisions(
     });
   }
 
-  // Binding Gutter Check (supports left, right, top, and corner staple + duplex mirroring!)
   if (zones.bindingGutterMm > 0 && zones.bindingEdge !== "none") {
     const bindingSpec = getBindingSpec(settings.bindingId);
     if (zones.bindingEdge === "corner") {
@@ -396,7 +399,7 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
       sizeMismatchPages.push(i);
     }
 
-    const renderScale = Math.min(1.45, 860 / Math.max(vp1.width, vp1.height));
+    const renderScale = Math.min(2.2, 1500 / Math.max(vp1.width, vp1.height));
     const vp = page.getViewport({ scale: renderScale });
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(vp.width);
@@ -424,7 +427,6 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
         microFontPages.push(i);
       }
     } catch {
-      // scanned page
     }
 
     const scan = inspectCanvasForCollisions(canvas, widthMm, heightMm, settings, i);
@@ -452,7 +454,6 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
     });
   }
 
-  // Compute effective scale %
   const firstPage = pages[0];
   let effectiveScalePercent = 100;
   if (firstPage && settings.scaleMode === "fit") {
@@ -639,143 +640,50 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
 }
 
 async function analyzeDocxFile(file: File, settings: PrintSettings): Promise<PreflightReport> {
-  const JSZip = (await import("jszip")).default;
-  const mammoth = await import("mammoth");
-
   const arrayBuffer = await file.arrayBuffer();
-  const zip = await JSZip.loadAsync(arrayBuffer);
+  const parsed = await parseDocxDocument(arrayBuffer);
 
-  const docXmlText = await zip.file("word/document.xml")?.async("text");
   const targetPaper = getPaperSpec(settings.paperSizeId);
   const targetDims = getOrientedDimensionsMm(targetPaper, settings.orientation);
   const printer = getPrinterSpec(settings.printerProfileId);
   const binding = getBindingSpec(settings.bindingId);
+  const zonesP1 = computePageZonesMm(settings, 1);
 
-  let widthMm = 215.9;
-  let heightMm = 279.4;
-  let marginsMm = {
-    top: 25.4,
-    right: 25.4,
-    bottom: 25.4,
-    left: 25.4,
-    footer: 12.7,
-    gutter: 0,
-  };
+  const { widthMm, heightMm, marginsMm, lowResMediaCount } = parsed;
 
-  if (docXmlText) {
-    const parser = new DOMParser();
-    const xml = parser.parseFromString(docXmlText, "application/xml");
-    const pgSz = xml.getElementsByTagName("w:pgSz")[0];
-    if (pgSz) {
-      widthMm = Number(twipsToMm(Number(pgSz.getAttribute("w:w") || "12240")).toFixed(1));
-      heightMm = Number(twipsToMm(Number(pgSz.getAttribute("w:h") || "15840")).toFixed(1));
-    }
-    const pgMar = xml.getElementsByTagName("w:pgMar")[0];
-    if (pgMar) {
-      marginsMm = {
-        top: Number(twipsToMm(Number(pgMar.getAttribute("w:top") || "1440")).toFixed(1)),
-        right: Number(twipsToMm(Number(pgMar.getAttribute("w:right") || "1440")).toFixed(1)),
-        bottom: Number(twipsToMm(Number(pgMar.getAttribute("w:bottom") || "1440")).toFixed(1)),
-        left: Number(twipsToMm(Number(pgMar.getAttribute("w:left") || "1440")).toFixed(1)),
-        footer: Number(twipsToMm(Number(pgMar.getAttribute("w:footer") || "720")).toFixed(1)),
-        gutter: Number(twipsToMm(Number(pgMar.getAttribute("w:gutter") || "0")).toFixed(1)),
-      };
-    }
-  }
-
-  let lowResMediaCount = 0;
-  const mediaEntries = Object.keys(zip.files).filter((k) =>
-    /^word\/media\/.*\.(png|jpg|jpeg|webp)$/i.test(k)
-  );
-  for (const entry of mediaEntries.slice(0, 8)) {
-    try {
-      const blob = await zip.files[entry].async("blob");
-      const bmp = await createImageBitmap(blob);
-      if (bmp.width < 600 || bmp.height < 400) lowResMediaCount++;
-      bmp.close();
-    } catch {
-      // skip
-    }
-  }
-
-  const htmlResult = await mammoth.convertToHtml({ arrayBuffer });
-  const rawTextResult = await mammoth.extractRawText({ arrayBuffer });
-  const paragraphs = rawTextResult.value
-    .split(/\n+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-  const estimatedPages = Math.max(1, Math.min(10, Math.ceil(Math.max(1, paragraphs.length * 2) / 30)));
+  const renderedPages = await renderDocxToCanvases(parsed, 4.6, 30, arrayBuffer);
+  const totalPages = Math.max(1, renderedPages.length);
   const pages: AnalyzedPage[] = [];
-  const pxScale = 3.1;
-  const canvasW = Math.round(widthMm * pxScale);
-  const canvasH = Math.round(heightMm * pxScale);
-  const chunkSize = Math.max(1, Math.ceil(paragraphs.length / estimatedPages));
 
-  for (let p = 1; p <= estimatedPages; p++) {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvasW;
-    canvas.height = canvasH;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvasW, canvasH);
-      const leftPx = (marginsMm.left + marginsMm.gutter) * pxScale;
-      const rightPx = marginsMm.right * pxScale;
-      const topPx = marginsMm.top * pxScale;
-      const bottomPx = marginsMm.bottom * pxScale;
-      const usableW = Math.max(80, canvasW - leftPx - rightPx);
+  for (const rp of renderedPages) {
+    const scan = inspectCanvasForCollisions(rp.canvas, widthMm, heightMm, settings, rp.pageNumber);
+    const pageZones = computePageZonesMm(settings, rp.pageNumber);
+    const footerClipsRoller = parsed.hasActualFooter && marginsMm.footer < pageZones.hardware.bottom;
+    const bindingTight =
+      binding.visualType !== "none" && marginsMm.left + marginsMm.gutter < settings.bindingMarginMm;
 
-      ctx.fillStyle = "#0f1f18";
-      let cursorY = topPx + 14;
-      const slice = paragraphs.slice((p - 1) * chunkSize, p * chunkSize);
-      for (let idx = 0; idx < slice.length; idx++) {
-        const isHeading = idx === 0 && p === 1;
-        ctx.font = isHeading ? "700 17px Georgia, serif" : "400 11px Georgia, serif";
-        const lineHeight = isHeading ? 23 : 15.5;
-        const words = slice[idx].split(/\s+/);
-        let line = "";
-        for (const word of words) {
-          const test = line ? `${line} ${word}` : word;
-          if (ctx.measureText(test).width > usableW && line) {
-            if (cursorY < canvasH - bottomPx) ctx.fillText(line, leftPx, cursorY);
-            cursorY += lineHeight;
-            line = word;
-          } else {
-            line = test;
-          }
-        }
-        if (line && cursorY < canvasH - bottomPx) {
-          ctx.fillText(line, leftPx, cursorY);
-          cursorY += lineHeight + 6;
-        }
-      }
-      const footerY = canvasH - Math.max(6, marginsMm.footer) * pxScale;
-      ctx.fillStyle = "#526058";
-      ctx.font = "500 10px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(`Page ${p} of ${estimatedPages}`, canvasW / 2, footerY);
-      ctx.textAlign = "left";
-    }
-
-    const scan = inspectCanvasForCollisions(canvas, widthMm, heightMm, settings, p);
     pages.push({
-      pageNumber: p,
+      pageNumber: rp.pageNumber,
       widthMm,
       heightMm,
-      previewDataUrl: canvas.toDataURL("image/jpeg", 0.88),
-      canvasWidth: canvasW,
-      canvasHeight: canvasH,
+      previewDataUrl: rp.canvas.toDataURL("image/jpeg", 0.92),
+      canvasWidth: rp.canvas.width,
+      canvasHeight: rp.canvas.height,
       inkCoveragePercent: scan.inkCoveragePercent,
       isBlank: scan.isBlank,
-      status: scan.status,
+      status: footerClipsRoller || bindingTight ? "danger" : scan.status,
       hits: scan.hits,
-      hasBottomFooterRisk: scan.hasBottomFooterRisk || marginsMm.footer < printer.hardwareMarginMm.bottom,
-      hasBindingCollision:
-        scan.hasBindingCollision ||
-        (binding.visualType !== "none" && marginsMm.left + marginsMm.gutter < settings.bindingMarginMm),
-      hasHardwareClip: scan.hasHardwareClip,
-      docxMarginsMm: marginsMm,
+      hasBottomFooterRisk: scan.hasBottomFooterRisk || footerClipsRoller,
+      hasBindingCollision: scan.hasBindingCollision || bindingTight,
+      hasHardwareClip: scan.hasHardwareClip || footerClipsRoller,
+      docxMarginsMm: {
+        top: marginsMm.top,
+        right: marginsMm.right,
+        bottom: marginsMm.bottom,
+        left: marginsMm.left,
+        footer: marginsMm.footer,
+        gutter: marginsMm.gutter,
+      },
     });
   }
 
@@ -783,17 +691,37 @@ async function analyzeDocxFile(file: File, settings: PrintSettings): Promise<Pre
   let score = 100;
   const allPageNums = pages.map((p) => p.pageNumber);
 
-  if (Math.abs(widthMm - targetDims.widthMm) > 4 || Math.abs(heightMm - targetDims.heightMm) > 4) {
-    score -= 22;
+  const sizeMatchesTarget =
+    Math.abs(widthMm - targetDims.widthMm) <= 4 &&
+    Math.abs(heightMm - targetDims.heightMm) <= 4;
+
+  if (!sizeMatchesTarget) {
+    const swappedDims = getOrientedDimensionsMm(
+      targetPaper,
+      settings.orientation === "portrait" ? "landscape" : "portrait"
+    );
+    const isOrientationOnlyMismatch =
+      Math.abs(widthMm - swappedDims.widthMm) <= 4 &&
+      Math.abs(heightMm - swappedDims.heightMm) <= 4;
+
+    score -= isOrientationOnlyMismatch ? 14 : 22;
     issues.push({
       id: "docx-paper-mismatch",
-      severity: "critical",
+      severity: isOrientationOnlyMismatch ? "warning" : "critical",
       category: "paper-size",
-      title: `Word page size (${widthMm} × ${heightMm} mm) mismatches ${targetPaper.shortName}`,
-      description: `Microsoft Word saved this file as ${
-        Math.abs(widthMm - 215.9) < 2 ? "US Letter" : `${widthMm} × ${heightMm} mm`
-      }, while target paper is ${targetPaper.shortName}.`,
-      recommendation: `Change Word Layout > Size > ${targetPaper.shortName}, or Auto-Fix to a locked PDF.`,
+      title: isOrientationOnlyMismatch
+        ? `Word file is ${parsed.orientation} (${widthMm} × ${heightMm} mm), target is ${settings.orientation}`
+        : `Word page size (${widthMm} × ${heightMm} mm) mismatches ${targetPaper.shortName}`,
+      description: isOrientationOnlyMismatch
+        ? `Your Word document is laid out in ${parsed.orientation} ${targetPaper.shortName}, while target orientation is set to ${settings.orientation}.`
+        : `Microsoft Word saved this file as ${
+            Math.abs(widthMm - 215.9) < 2 && Math.abs(heightMm - 279.4) < 2
+              ? "US Letter"
+              : `${widthMm} × ${heightMm} mm`
+          }, while target paper is ${targetPaper.shortName} (${targetDims.widthMm} × ${targetDims.heightMm} mm).`,
+      recommendation: isOrientationOnlyMismatch
+        ? `Switch Orientation to ${parsed.orientation === "landscape" ? "Landscape" : "Portrait"} in Printer & paper, or Auto-Fix to reflow.`
+        : `Change Word Layout > Size > ${targetPaper.shortName}, or Auto-Fix to a locked PDF.`,
       affectedPages: allPageNums,
       autoFixable: true,
       metricBadge: `${widthMm}×${heightMm}`,
@@ -816,18 +744,52 @@ async function analyzeDocxFile(file: File, settings: PrintSettings): Promise<Pre
     });
   }
 
-  if (marginsMm.footer < printer.hardwareMarginMm.bottom + 1.5) {
+  const hwBottomMm = zonesP1.hardware.bottom;
+  if (parsed.hasActualFooter && marginsMm.footer < hwBottomMm) {
     score -= 20;
     issues.push({
       id: "docx-footer-clip",
       severity: "critical",
       category: "footer",
-      title: `Word footer distance (${marginsMm.footer} mm) risks cutoff`,
-      description: `Footer sits inside ${printer.shortName} bottom ${printer.hardwareMarginMm.bottom} mm roller limit.`,
-      recommendation: `Raise Footer-from-Bottom to ${Math.ceil(printer.hardwareMarginMm.bottom + 5)} mm or Auto-Fix.`,
+      title: `Word footer distance (${marginsMm.footer} mm) sits inside bottom clip zone`,
+      description: `Your Word footer is ${marginsMm.footer} mm from the bottom edge, inside ${printer.shortName}'s ${hwBottomMm} mm bottom roller grip.`,
+      recommendation: `Raise Footer-from-Bottom to ${Math.ceil(hwBottomMm + 4)} mm or Auto-Fix to PDF.`,
+      affectedPages: allPageNums,
+      autoFixable: true,
+      metricBadge: `${marginsMm.footer} mm < ${hwBottomMm} mm`,
+    });
+  } else if (parsed.hasActualFooter && marginsMm.footer < hwBottomMm + 2) {
+    score -= 8;
+    issues.push({
+      id: "docx-footer-tight",
+      severity: "warning",
+      category: "footer",
+      title: `Word footer (${marginsMm.footer} mm) is close to bottom roller edge`,
+      description: `Footer sits within 2 mm of ${printer.shortName}'s ${hwBottomMm} mm non-printable bottom limit. Slight paper feed skew could clip descenders.`,
+      recommendation: `Raise Footer-from-Bottom to ${Math.ceil(hwBottomMm + 4)} mm for extra safety.`,
       affectedPages: allPageNums,
       autoFixable: true,
       metricBadge: `${marginsMm.footer} mm footer`,
+    });
+  }
+
+  if (
+    marginsMm.top < zonesP1.hardware.top ||
+    marginsMm.left < zonesP1.hardware.left ||
+    marginsMm.right < zonesP1.hardware.right ||
+    marginsMm.bottom < zonesP1.hardware.bottom
+  ) {
+    score -= 18;
+    issues.push({
+      id: "docx-margin-clip",
+      severity: "critical",
+      category: "margin",
+      title: `Word margins enter ${printer.shortName} non-printable edge`,
+      description: `Word margins are ${marginsMm.top}/${marginsMm.right}/${marginsMm.bottom}/${marginsMm.left} mm (T/R/B/L), which overlaps the printer's ${zonesP1.hardware.top}/${zonesP1.hardware.right}/${zonesP1.hardware.bottom}/${zonesP1.hardware.left} mm unprintable border.`,
+      recommendation: "Increase page margins in Word or run Auto-Fix to safely reflow into print-safe margins.",
+      affectedPages: allPageNums,
+      autoFixable: true,
+      metricBadge: "Margin clip",
     });
   }
 
@@ -851,9 +813,9 @@ async function analyzeDocxFile(file: File, settings: PrintSettings): Promise<Pre
       id: "docx-pass",
       severity: "pass",
       category: "margin",
-      title: "Word OOXML margins and page dimensions are print-safe",
-      description: `Margins (${marginsMm.top}/${marginsMm.right}/${marginsMm.bottom}/${marginsMm.left} mm) pass ${printer.shortName} checks.`,
-      recommendation: "Export as a locked PDF via Auto-Fix so print shop PCs never substitute fonts.",
+      title: "Word OOXML margins, tables, and page dimensions are print-safe",
+      description: `Margins (${marginsMm.top}/${marginsMm.right}/${marginsMm.bottom}/${marginsMm.left} mm) and ${widthMm} × ${heightMm} mm sheet pass ${printer.shortName} checks.`,
+      recommendation: "Export as a locked PDF via Auto-Fix so print shop PCs never substitute fonts or shift tables.",
       affectedPages: [],
       autoFixable: true,
       metricBadge: "DOCX Verified",
@@ -862,14 +824,14 @@ async function analyzeDocxFile(file: File, settings: PrintSettings): Promise<Pre
 
   score = Math.max(15, Math.min(100, score));
   const verdict = score >= 85 ? "print-proof" : score >= 58 ? "needs-attention" : "high-risk";
-  const sheetsAtRisk = issues.some((i) => i.severity !== "pass") ? estimatedPages : 0;
+  const sheetsAtRisk = issues.some((i) => i.severity !== "pass") ? totalPages : 0;
 
   return {
     fileName: file.name,
     fileSizeBytes: file.size,
     fileKind: "docx",
-    totalPages: estimatedPages,
-    analyzedPages: estimatedPages,
+    totalPages,
+    analyzedPages: totalPages,
     blankPages: [],
     dangerPagesCount: pages.filter((p) => p.status === "danger").length,
     warnPagesCount: pages.filter((p) => p.status === "warn").length,
@@ -878,8 +840,7 @@ async function analyzeDocxFile(file: File, settings: PrintSettings): Promise<Pre
     verdict,
     issues,
     pages,
-    docxHtmlPreview: htmlResult.value,
-    detectedSourceSizeLabel: `${widthMm} × ${heightMm} mm (Word OOXML)`,
+    detectedSourceSizeLabel: `${widthMm} × ${heightMm} mm (Word ${parsed.orientation})`,
     ecoImpact: {
       sheetsAtRisk,
       greenCoinsReward: Math.max(15, sheetsAtRisk * 9 + 12),
@@ -888,6 +849,40 @@ async function analyzeDocxFile(file: File, settings: PrintSettings): Promise<Pre
     },
     analyzedAt: new Date().toISOString(),
   };
+}
+
+export async function probeDocumentOrientation(
+  file: File
+): Promise<"portrait" | "landscape"> {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith(".docx")) {
+    const dims = await probeDocxDimensionsMm(file);
+    return dims?.orientation ?? "portrait";
+  }
+  if (lower.endsWith(".pdf") || file.type === "application/pdf") {
+    try {
+      const pdfjs = await import("pdfjs-dist");
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      pdfjs.GlobalWorkerOptions.workerSrc = `${origin}/pdf.worker.min.js`;
+      const buffer = await file.arrayBuffer();
+      const dataCopy = new Uint8Array(buffer);
+      let doc;
+      try {
+        doc = await pdfjs.getDocument({ data: dataCopy.slice() }).promise;
+      } catch {
+        const workerMod = await import("pdfjs-dist/build/pdf.worker.min.mjs");
+        (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerMod;
+        doc = await pdfjs.getDocument({ data: dataCopy.slice() }).promise;
+      }
+      const p1 = await doc.getPage(1);
+      const vp = p1.getViewport({ scale: 1 });
+      void doc.cleanup();
+      return vp.width > vp.height ? "landscape" : "portrait";
+    } catch {
+      return "portrait";
+    }
+  }
+  return "portrait";
 }
 
 async function analyzePhotoFile(file: File, settings: PrintSettings): Promise<PreflightReport> {
@@ -906,9 +901,7 @@ async function analyzePhotoFile(file: File, settings: PrintSettings): Promise<Pr
   const targetPaper = getPaperSpec(settings.paperSizeId);
   const effectiveOrientation = settings.paperSizeId.startsWith("photo-passport")
     ? "portrait"
-    : isImageLandscape
-      ? "landscape"
-      : settings.orientation;
+    : settings.orientation;
   const targetDims = getOrientedDimensionsMm(targetPaper, effectiveOrientation);
 
   const widthInches = targetDims.widthMm / 25.4;
@@ -949,61 +942,65 @@ async function analyzePhotoFile(file: File, settings: PrintSettings): Promise<Pr
     recommendedPrintSizeId = "photo-passport-us";
   }
 
-  const maxDim = 960;
+  const maxDim = 1600;
   const scale = Math.min(1, maxDim / Math.max(naturalWidth, naturalHeight));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(naturalWidth * scale);
   canvas.height = Math.round(naturalHeight * scale);
   const ctx = canvas.getContext("2d");
   if (ctx) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const previewDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+  const previewDataUrl = canvas.toDataURL("image/jpeg", 0.94);
   URL.revokeObjectURL(url);
 
   const hits: DangerZoneHit[] = [];
   const issues: PreflightIssue[] = [];
   let score = 100;
 
-  if (effectiveDpi < 150) {
+  const targetDpi = Math.max(72, Math.min(1200, settings.photoTargetDpi || 300));
+  const warnFloor = Math.round(targetDpi * 0.78);
+  const critFloor = Math.round(targetDpi * 0.5);
+
+  if (effectiveDpi < critFloor) {
     score -= 36;
     issues.push({
       id: "photo-low-dpi",
       severity: "critical",
       category: "resolution",
-      title: `Low print resolution (${effectiveDpi} DPI) will look pixelated`,
-      description: `At ${targetPaper.shortName}, your ${naturalWidth} × ${naturalHeight} px image prints at ${effectiveDpi} DPI. Labs require 300 DPI.`,
-      recommendation: "Choose a smaller print size or upload the original camera file.",
+      title: `Image resolution (${effectiveDpi} DPI) is well below your ${targetDpi} DPI target`,
+      description: `At ${targetPaper.shortName}, your ${naturalWidth} × ${naturalHeight} px image delivers ${effectiveDpi} DPI vs your selected ${targetDpi} DPI target.`,
+      recommendation: "Lower Target DPI (e.g. 150–200 DPI for posters), pick a smaller print size, or upload a higher-res original.",
       affectedPages: [1],
       autoFixable: false,
-      metricBadge: `${effectiveDpi} DPI`,
+      metricBadge: `${effectiveDpi} / ${targetDpi} DPI`,
     });
-  } else if (effectiveDpi < 240) {
+  } else if (effectiveDpi < warnFloor) {
     score -= 14;
     issues.push({
       id: "photo-medium-dpi",
       severity: "warning",
       category: "resolution",
-      title: `Moderate sharpness (${effectiveDpi} DPI)`,
-      description: "Fine details may look slightly soft at arm length compared to 300 DPI.",
-      recommendation: "Inspect sharpness in 1:1 Scale before ordering lab prints.",
+      title: `Slightly under your ${targetDpi} DPI target (${effectiveDpi} DPI native)`,
+      description: `Your ${naturalWidth} × ${naturalHeight} px source will upscale moderately to reach ${targetDpi} DPI at ${targetPaper.shortName}.`,
+      recommendation: "Fine at normal viewing distance, or adjust Target DPI / print size to match native pixels.",
       affectedPages: [1],
       autoFixable: false,
-      metricBadge: `${effectiveDpi} DPI`,
+      metricBadge: `${effectiveDpi} / ${targetDpi} DPI`,
     });
   } else {
     issues.push({
       id: "photo-sharp-dpi",
       severity: "pass",
       category: "resolution",
-      title: `Studio-grade sharpness (${effectiveDpi} DPI)`,
-      description: `${naturalWidth} × ${naturalHeight} px exceeds optical photo lab standards for ${targetPaper.shortName}.`,
-      recommendation: "Ready for Frontier, Noritsu, or Dye-Sub lab printing.",
+      title: `Meets your ${targetDpi} DPI target (${effectiveDpi} DPI native)`,
+      description: `${naturalWidth} × ${naturalHeight} px satisfies your chosen ${targetDpi} DPI output resolution for ${targetPaper.shortName}.`,
+      recommendation: "Ready to export at your chosen DPI with crisp detail.",
       affectedPages: [],
       autoFixable: false,
-      metricBadge: `${effectiveDpi} DPI`,
+      metricBadge: `${effectiveDpi} / ${targetDpi} DPI`,
     });
   }
 
-  if (cropLossPercent >= 6) {
+  if (cropLossPercent >= 6 && settings.photoFitMode === "fill-crop") {
     const severeCrop = cropLossPercent >= 16;
     score -= severeCrop ? 26 : 14;
     hits.push({
@@ -1025,24 +1022,38 @@ async function analyzePhotoFile(file: File, settings: PrintSettings): Promise<Pr
       category: "crop",
       title: `${cropLossPercent}% of your photo will be cropped at the lab`,
       description: `Image ratio (${aspectRatioImage.toFixed(2)}:1) differs from ${targetPaper.shortName} (${aspectRatioPrint.toFixed(2)}:1).`,
-      recommendation: "Switch to 'Fit full frame (4 mm white border)' and Auto-Fix to save 100% of the subject.",
+      recommendation: "Switch to White Border or adjust Crop Pan X/Y so key subjects stay safe.",
       affectedPages: [1],
       autoFixable: true,
       metricBadge: `${cropLossPercent}% crop`,
     });
+  } else if (cropLossPercent >= 6 && settings.photoFitMode === "fit-border") {
+    issues.push({
+      id: "photo-border-protected",
+      severity: "pass",
+      category: "crop",
+      title: "Full photo frame preserved with White Border",
+      description: `0% edge crop on ${targetPaper.shortName}. Your entire ${naturalWidth} × ${naturalHeight} px frame fits cleanly inside the archival border.`,
+      recommendation: "Ready to print with zero edge loss.",
+      affectedPages: [],
+      autoFixable: false,
+      metricBadge: "0% crop",
+    });
   }
 
-  issues.push({
-    id: "photo-minilab-bleed",
-    severity: "tip",
-    category: "margin",
-    title: "Photo Lab 2% edge overscan safety active",
-    description: "Borderless minilabs expand prints ~2.5 mm past each trim edge.",
-    recommendation: "Keep faces and text inside the green safe border.",
-    affectedPages: [1],
-    autoFixable: true,
-    metricBadge: "2.5 mm safe",
-  });
+  if (settings.mode === "photo") {
+    issues.push({
+      id: "photo-minilab-bleed",
+      severity: "tip",
+      category: "margin",
+      title: "Photo Lab 2% edge overscan safety active",
+      description: "Borderless minilabs expand prints ~2.5 mm past each trim edge.",
+      recommendation: "Keep faces and text inside the green safe border.",
+      affectedPages: [1],
+      autoFixable: true,
+      metricBadge: "2.5 mm safe",
+    });
+  }
 
   score = Math.max(18, Math.min(100, score));
   const verdict = score >= 84 ? "print-proof" : score >= 58 ? "needs-attention" : "high-risk";
