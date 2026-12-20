@@ -1,14 +1,20 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   DEFAULT_PRINT_SETTINGS,
   getBindingSpec,
+  PrintMode,
   PrintSettings,
   UseCasePreset,
 } from "@/lib/print-standards";
-import { analyzeFile, PreflightReport } from "@/lib/preflight-engine";
+import {
+  analyzeFile,
+  PreflightReport,
+  probeDocumentOrientation,
+} from "@/lib/preflight-engine";
+import { validatePrintConfiguration } from "@/lib/print-validator";
 import { AutoFixResult, buildTextReportBlob, runAutoFix } from "@/lib/auto-fix-engine";
 import {
   generateSampleCollegeReportPdf,
@@ -19,6 +25,8 @@ import {
   getDefaultUsageState,
   getRemainingChecks,
   grantAdRewardCredit,
+  GREEN_COIN_UNLOCK_COST,
+  GREEN_COINS_PER_CHECK,
   loadUsageState,
   PlanTier,
   saveUsageState,
@@ -30,6 +38,34 @@ import {
   PricingDialog,
   UnlockCreditDialog,
 } from "@/components/monetization-dialogs";
+import { CookieConsent } from "@/components/cookie-consent";
+
+export type StudioViewTab = "simulator" | "book" | "desk" | "ruler" | "camera";
+
+const ANALYSIS_KEYS: (keyof PrintSettings)[] = [
+  "mode",
+  "paperSizeId",
+  "orientation",
+  "printerProfileId",
+  "customMarginsMm",
+  "scaleMode",
+  "bindingId",
+  "bindingSide",
+  "bindingMarginMm",
+  "spiralHoleDistMm",
+  "spiralHoleSizeMm",
+  "duplexMode",
+  "photoFitMode",
+  "photoTargetDpi",
+  "passportSheetId",
+];
+
+interface HistorySnapshot {
+  settings: PrintSettings;
+  selectedFixPages: number[] | "all";
+  deletedPages: number[];
+  activePresetId: string | null;
+}
 
 interface PrepressContextValue {
   settings: PrintSettings;
@@ -43,21 +79,37 @@ interface PrepressContextValue {
   hydrated: boolean;
   remainingChecks: number;
   activePresetId: string | null;
+  preferredStudioTab: StudioViewTab;
+  setPreferredStudioTab: (tab: StudioViewTab) => void;
+  selectedFixPages: number[] | "all";
+  toggleFixPage: (pageNumber: number) => void;
+  selectFixPreset: (preset: "all" | "flagged" | "none") => void;
+  deletedPages: number[];
+  toggleDeletePage: (pageNumber: number) => void;
+  restoreAllDeletedPages: () => void;
+  canUndo: boolean;
+  undo: () => void;
+  clearFixResult: () => void;
   toastMsg: string | null;
   showToast: (msg: string) => void;
   updateSettings: (patch: Partial<PrintSettings>) => void;
   updateOverlays: (patch: Partial<PrintSettings["overlays"]>) => void;
+  switchStudioMode: (nextMode: PrintMode) => void;
+  resetSettings: () => void;
   applyPreset: (preset: UseCasePreset) => void;
   handleFileIncoming: (file: File, redirectToStudio?: boolean) => Promise<void>;
-  loadSampleReport: (redirectToStudio?: boolean) => Promise<void>;
-  loadSamplePhoto: (redirectToStudio?: boolean) => Promise<void>;
+  loadSampleReport: (redirectToStudio?: boolean, targetTab?: StudioViewTab) => Promise<void>;
+  loadSamplePhoto: (redirectToStudio?: boolean, targetTab?: StudioViewTab) => Promise<void>;
   clearFile: () => void;
   handleAutoFix: (passportSheetMode?: boolean) => Promise<void>;
   handleDownloadTextReport: () => void;
   saveCalibration: (pxPerMm: number) => void;
+  signInDemo: (email: string) => void;
+  signOutDemo: () => void;
   openUnlockModal: () => void;
   openEcoModal: () => void;
   openPricingModal: () => void;
+  openCookieModal: () => void;
   setPlanTierPreview: (tier: PlanTier) => void;
 }
 
@@ -73,12 +125,19 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
   const [fixResult, setFixResult] = useState<AutoFixResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [preferredStudioTab, setPreferredStudioTab] = useState<StudioViewTab>("simulator");
+  const [selectedFixPages, setSelectedFixPages] = useState<number[] | "all">("all");
+  const [deletedPages, setDeletedPages] = useState<number[]>([]);
+  const [historyPast, setHistoryPast] = useState<HistorySnapshot[]>([]);
+  const lastHistoryPushRef = useRef<number>(0);
+  const analysisSeqRef = useRef<number>(0);
 
   const [usage, setUsage] = useState<UsageState>(getDefaultUsageState);
   const [hydrated, setHydrated] = useState(false);
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [ecoOpen, setEcoOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
+  const [cookieOpen, setCookieOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -90,10 +149,20 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
     setToastMsg(msg);
     setTimeout(() => {
       setToastMsg((prev) => (prev === msg ? null : prev));
-    }, 3800);
+    }, 3600);
   }, []);
 
   const remainingChecks = getRemainingChecks(usage);
+
+  const pushHistory = useCallback(
+    (snap: HistorySnapshot, force = false) => {
+      const now = Date.now();
+      if (!force && now - lastHistoryPushRef.current < 450) return;
+      lastHistoryPushRef.current = now;
+      setHistoryPast((prev) => [...prev.slice(-24), snap]);
+    },
+    []
+  );
 
   const runAnalysisForFile = useCallback(
     async (
@@ -115,23 +184,31 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         router.push("/studio");
       }
 
+      const seq = ++analysisSeqRef.current;
       try {
         const result = await analyzeFile(file, nextSettings);
+        if (seq !== analysisSeqRef.current) return;
         setActiveFile(file);
         setReport(result);
 
         if (consumeQuota) {
-          setUsage((prev) => consumeCheckAndReward(prev, result.ecoImpact));
+          setUsage((prev) =>
+            consumeCheckAndReward(prev, {
+              sheetsAtRisk: result.ecoImpact.sheetsAtRisk,
+              greenCoinsReward: GREEN_COINS_PER_CHECK,
+            })
+          );
           showToast(
-            `Inspection complete. +${result.ecoImpact.greenCoinsReward} Green Coins added to your jar.`
+            `Inspection finished. Earned +${GREEN_COINS_PER_CHECK} Green Coins.`
           );
         }
       } catch (err) {
+        if (seq !== analysisSeqRef.current) return;
         setErrorMsg(
           err instanceof Error ? err.message : "Could not inspect this file locally."
         );
       } finally {
-        setIsAnalyzing(false);
+        if (seq === analysisSeqRef.current) setIsAnalyzing(false);
       }
     },
     [remainingChecks, router, showToast]
@@ -139,28 +216,33 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
 
   const updateSettings = useCallback(
     (patch: Partial<PrintSettings>) => {
+      const needsReanalysis = ANALYSIS_KEYS.some((k) => patch[k] !== undefined);
       setSettings((prev) => {
+        pushHistory({ settings: prev, selectedFixPages, deletedPages, activePresetId });
         const merged: PrintSettings = { ...prev, ...patch };
         if (patch.duplexMode !== undefined) {
           merged.duplex = patch.duplexMode !== "single";
         }
         if (patch.colorMode !== undefined) {
           merged.grayscalePreview = patch.colorMode === "bw";
+          if (patch.costConfig === undefined) {
+            merged.costConfig = {
+              ...merged.costConfig,
+              colorMixMode: patch.colorMode === "bw" ? "all-bw" : "all-color",
+            };
+          }
         }
         if (patch.bindingId !== undefined && patch.bindingMarginMm === undefined) {
           const bSpec = getBindingSpec(patch.bindingId);
           merged.bindingMarginMm = bSpec.gutterMm || 15;
-          if (patch.bindingCostPerCopy === undefined) {
-            merged.bindingCostPerCopy = bSpec.defaultCostInr;
-          }
         }
-        if (activeFile) {
+        if (activeFile && needsReanalysis) {
           void runAnalysisForFile(activeFile, merged, false, false);
         }
         return merged;
       });
     },
-    [activeFile, runAnalysisForFile]
+    [activeFile, activePresetId, deletedPages, pushHistory, runAnalysisForFile, selectedFixPages]
   );
 
   const updateOverlays = useCallback((patch: Partial<PrintSettings["overlays"]>) => {
@@ -169,6 +251,114 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       overlays: { ...prev.overlays, ...patch },
     }));
   }, []);
+
+  const toggleFixPage = useCallback(
+    (pageNumber: number) => {
+      if (!report) return;
+      pushHistory({ settings, selectedFixPages, deletedPages, activePresetId }, true);
+      setSelectedFixPages((prev) => {
+        const allNums = Array.from({ length: report.totalPages }, (_, i) => i + 1);
+        const currentSet = new Set(prev === "all" ? allNums : prev);
+        if (currentSet.has(pageNumber)) {
+          currentSet.delete(pageNumber);
+        } else {
+          currentSet.add(pageNumber);
+        }
+        const sorted = Array.from(currentSet).sort((a, b) => a - b);
+        return sorted.length === report.totalPages ? "all" : sorted;
+      });
+    },
+    [activePresetId, deletedPages, pushHistory, report, selectedFixPages, settings]
+  );
+
+  const toggleDeletePage = useCallback(
+    (pageNumber: number) => {
+      if (!report) return;
+      if (!deletedPages.includes(pageNumber) && report.totalPages - deletedPages.length <= 1) {
+        showToast("At least 1 page must remain in your document.");
+        return;
+      }
+      pushHistory({ settings, selectedFixPages, deletedPages, activePresetId }, true);
+      setDeletedPages((prev) => {
+        const exists = prev.includes(pageNumber);
+        const next = exists
+          ? prev.filter((p) => p !== pageNumber)
+          : [...prev, pageNumber].sort((a, b) => a - b);
+        showToast(exists ? `Restored page ${pageNumber}.` : `Marked page ${pageNumber} for deletion.`);
+        return next;
+      });
+    },
+    [activePresetId, deletedPages, pushHistory, report, selectedFixPages, settings, showToast]
+  );
+
+  const restoreAllDeletedPages = useCallback(() => {
+    if (deletedPages.length === 0) return;
+    pushHistory({ settings, selectedFixPages, deletedPages, activePresetId }, true);
+    setDeletedPages([]);
+    showToast("Restored all deleted pages.");
+  }, [activePresetId, deletedPages, pushHistory, selectedFixPages, settings, showToast]);
+
+  const selectFixPreset = useCallback(
+    (preset: "all" | "flagged" | "none") => {
+      if (!report) return;
+      pushHistory({ settings, selectedFixPages, deletedPages, activePresetId }, true);
+      if (preset === "all") {
+        setSelectedFixPages("all");
+      } else if (preset === "none") {
+        setSelectedFixPages([]);
+      } else {
+        const flagged = report.pages
+          .filter((p) => p.hits.length > 0 && !p.isBlank)
+          .map((p) => p.pageNumber);
+        setSelectedFixPages(flagged);
+      }
+    },
+    [activePresetId, deletedPages, pushHistory, report, selectedFixPages, settings]
+  );
+
+  const undo = useCallback(() => {
+    setHistoryPast((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setSettings(last.settings);
+      setSelectedFixPages(last.selectedFixPages);
+      setDeletedPages(last.deletedPages);
+      setActivePresetId(last.activePresetId);
+      setFixResult(null);
+      if (activeFile) {
+        void runAnalysisForFile(activeFile, last.settings, false, false);
+      }
+      showToast("Undid last change.");
+      return prev.slice(0, -1);
+    });
+  }, [activeFile, runAnalysisForFile, showToast]);
+
+  const resetSettings = useCallback(() => {
+    pushHistory({ settings, selectedFixPages, deletedPages, activePresetId }, true);
+    setActivePresetId(null);
+    setSelectedFixPages("all");
+    setDeletedPages([]);
+    setFixResult(null);
+    const isPhoto = report?.fileKind === "image" && settings.mode === "photo";
+    const base: PrintSettings = isPhoto
+      ? {
+          ...DEFAULT_PRINT_SETTINGS,
+          mode: "photo",
+          paperSizeId: "photo-4x6",
+          paperStockId: "260gsm",
+          printerProfileId: "photo-minilab",
+          bindingId: "none",
+        }
+      : {
+          ...DEFAULT_PRINT_SETTINGS,
+          mode: "document",
+        };
+    setSettings(base);
+    if (activeFile) {
+      void runAnalysisForFile(activeFile, base, false, false);
+    }
+    showToast("Reset studio controls to safe defaults.");
+  }, [activeFile, activePresetId, deletedPages, pushHistory, report, runAnalysisForFile, selectedFixPages, settings, showToast]);
 
   const applyPreset = useCallback(
     (preset: UseCasePreset) => {
@@ -184,46 +374,81 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       const isImage =
         file.type.startsWith("image/") || /\.(jpg|jpeg|png|webp|bmp)$/i.test(file.name);
 
+      let detectedOrientation: "portrait" | "landscape" = "portrait";
+      if (isImage && typeof window !== "undefined") {
+        try {
+          const probeUrl = URL.createObjectURL(file);
+          detectedOrientation = await new Promise<"portrait" | "landscape">((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+              URL.revokeObjectURL(probeUrl);
+              resolve(img.naturalWidth > img.naturalHeight ? "landscape" : "portrait");
+            };
+            img.onerror = () => {
+              URL.revokeObjectURL(probeUrl);
+              resolve("portrait");
+            };
+            img.src = probeUrl;
+          });
+        } catch {
+          detectedOrientation = "portrait";
+        }
+      } else if (!isImage && typeof window !== "undefined") {
+        try {
+          detectedOrientation = await probeDocumentOrientation(file);
+        } catch {
+          detectedOrientation = "portrait";
+        }
+      }
+
       const nextSettings: PrintSettings = isImage
         ? {
-            ...settings,
+            ...DEFAULT_PRINT_SETTINGS,
             mode: "photo",
-            paperSizeId: settings.paperSizeId.startsWith("photo-")
-              ? settings.paperSizeId
-              : "photo-4x6",
+            orientation: detectedOrientation,
+            paperSizeId: "photo-4x6",
+            paperStockId: "260gsm",
             printerProfileId: "photo-minilab",
             bindingId: "none",
+            measurementUnit: settings.measurementUnit,
           }
         : {
-            ...settings,
+            ...DEFAULT_PRINT_SETTINGS,
             mode: "document",
-            paperSizeId: settings.paperSizeId.startsWith("photo-")
-              ? "a4"
-              : settings.paperSizeId,
-            printerProfileId:
-              settings.printerProfileId === "photo-minilab"
-                ? "universal-safe"
-                : settings.printerProfileId,
-            bindingId: settings.bindingId, // preserves default "none" unless user chose binding
+            orientation: detectedOrientation,
+            paperSizeId: "a4",
+            paperStockId: "80gsm",
+            printerProfileId: "universal-safe",
+            bindingId: "none",
+            measurementUnit: settings.measurementUnit,
           };
 
       setSettings(nextSettings);
+      setActivePresetId(null);
+      setSelectedFixPages("all");
+      setDeletedPages([]);
+      setHistoryPast([]);
+      setPreferredStudioTab("simulator");
       await runAnalysisForFile(file, nextSettings, true, redirectToStudio);
     },
-    [settings, runAnalysisForFile]
+    [settings.measurementUnit, runAnalysisForFile]
   );
 
   const loadSampleReport = useCallback(
-    async (redirectToStudio = true) => {
+    async (redirectToStudio = true, targetTab: StudioViewTab = "simulator") => {
       const sampleSettings: PrintSettings = {
         ...DEFAULT_PRINT_SETTINGS,
         mode: "document",
         paperSizeId: "a4",
         printerProfileId: "universal-safe",
-        bindingId: "none", // Default unbound — user can tap College Report or Spiral preset anytime!
+        bindingId: "none",
       };
       setSettings(sampleSettings);
       setActivePresetId(null);
+      setSelectedFixPages("all");
+      setDeletedPages([]);
+      setHistoryPast([]);
+      setPreferredStudioTab(targetTab);
       if (redirectToStudio) router.push("/studio");
       setIsAnalyzing(true);
       try {
@@ -238,24 +463,29 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadSamplePhoto = useCallback(
-    async (redirectToStudio = true) => {
+    async (redirectToStudio = true, targetTab: StudioViewTab = "simulator") => {
       const sampleSettings: PrintSettings = {
         ...DEFAULT_PRINT_SETTINGS,
         mode: "photo",
         orientation: "landscape",
         paperSizeId: "photo-4x6",
+        paperStockId: "260gsm",
         printerProfileId: "photo-minilab",
         bindingId: "none",
         photoFitMode: "fill-crop",
       };
       setSettings(sampleSettings);
       setActivePresetId("photolab-4x6");
+      setSelectedFixPages("all");
+      setDeletedPages([]);
+      setHistoryPast([]);
+      setPreferredStudioTab(targetTab);
       if (redirectToStudio) router.push("/studio");
       setIsAnalyzing(true);
       try {
         const sampleFile = await generateSamplePhotoLabImage();
         await runAnalysisForFile(sampleFile, sampleSettings, false, false);
-        showToast("Loaded 16:9 Studio Photo sample.");
+        showToast("Loaded 16:9 Photo Lab sample.");
       } finally {
         setIsAnalyzing(false);
       }
@@ -269,14 +499,77 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
     setFixResult(null);
     setErrorMsg(null);
     setActivePresetId(null);
+    setSelectedFixPages("all");
+    setDeletedPages([]);
+    setHistoryPast([]);
   }, []);
+
+  const switchStudioMode = useCallback(
+    (nextMode: PrintMode) => {
+      if (settings.mode === nextMode && !activeFile) return;
+      analysisSeqRef.current++;
+      setIsAnalyzing(false);
+      setActiveFile(null);
+      setReport(null);
+      setFixResult(null);
+      setErrorMsg(null);
+      setActivePresetId(null);
+      setSelectedFixPages("all");
+      setDeletedPages([]);
+      setHistoryPast([]);
+      setPreferredStudioTab("simulator");
+
+      const nextSettings: PrintSettings =
+        nextMode === "photo"
+          ? {
+              ...DEFAULT_PRINT_SETTINGS,
+              mode: "photo",
+              paperSizeId: "photo-4x6",
+              paperStockId: "260gsm",
+              printerProfileId: "photo-minilab",
+              bindingId: "none",
+              measurementUnit: settings.measurementUnit,
+            }
+          : {
+              ...DEFAULT_PRINT_SETTINGS,
+              mode: "document",
+              paperSizeId: "a4",
+              paperStockId: "80gsm",
+              printerProfileId: "universal-safe",
+              bindingId: "none",
+              measurementUnit: settings.measurementUnit,
+            };
+      setSettings(nextSettings);
+    },
+    [activeFile, settings.measurementUnit, settings.mode]
+  );
 
   const handleAutoFix = useCallback(
     async (passportSheetMode?: boolean) => {
       if (!activeFile || !report) return;
+      const validation = validatePrintConfiguration(report, settings, deletedPages);
+      if (validation.isExportBlocked) {
+        showToast(
+          validation.blockers[0]?.title ||
+            "Resolve incompatible print settings before exporting."
+        );
+        return;
+      }
+      if (
+        (report.fileKind === "pdf" || report.fileKind === "docx") &&
+        selectedFixPages !== "all" &&
+        selectedFixPages.length === 0
+      ) {
+        showToast("Select at least one page to Auto-Fix.");
+        return;
+      }
       setIsFixing(true);
       try {
-        const fixed = await runAutoFix(activeFile, report, settings, { passportSheetMode });
+        const fixed = await runAutoFix(activeFile, report, settings, {
+          passportSheetMode,
+          selectedFixPages,
+          deletedPages,
+        });
         setFixResult(fixed);
         const url = URL.createObjectURL(fixed.blob);
         const a = document.createElement("a");
@@ -288,18 +581,18 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         setTimeout(() => URL.revokeObjectURL(url), 4000);
 
         setUsage((prev) => {
-          const updated = { ...prev, greenCoins: prev.greenCoins + 10 };
+          const updated = { ...prev, greenCoins: prev.greenCoins + GREEN_COINS_PER_CHECK };
           saveUsageState(updated);
           return updated;
         });
-        showToast(`Downloaded ${fixed.fileName} (+10 Green Coins dropped into jar).`);
+        showToast(`Downloaded ${fixed.fileName} (+${GREEN_COINS_PER_CHECK} Green Coins).`);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Auto-Fix failed on this file.");
       } finally {
         setIsFixing(false);
       }
     },
-    [activeFile, report, settings, showToast]
+    [activeFile, deletedPages, report, selectedFixPages, settings, showToast]
   );
 
   const handleDownloadTextReport = useCallback(() => {
@@ -328,6 +621,28 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const signInDemo = useCallback(
+    (email: string) => {
+      setUsage((prev) => {
+        const next = { ...prev, userEmail: email };
+        saveUsageState(next);
+        return next;
+      });
+      showToast(`Signed in as ${email}.`);
+      router.push("/studio");
+    },
+    [router, showToast]
+  );
+
+  const signOutDemo = useCallback(() => {
+    setUsage((prev) => {
+      const next = { ...prev, userEmail: null };
+      saveUsageState(next);
+      return next;
+    });
+    showToast("Signed out cleanly.");
+  }, [showToast]);
+
   const setPlanTierPreview = useCallback(
     (tier: PlanTier) => {
       setUsage((prev) => {
@@ -338,7 +653,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       showToast(
         tier === "free"
           ? "Switched to Starter plan."
-          : `Activated ${tier === "printshop" ? "Print Shop Pro" : "Student & Creator"} preview.`
+          : `Activated ${tier === "printshop" ? "Business" : "Pro"} plan preview.`
       );
     },
     [showToast]
@@ -358,10 +673,23 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         hydrated,
         remainingChecks,
         activePresetId,
+        preferredStudioTab,
+        setPreferredStudioTab,
+        selectedFixPages,
+        toggleFixPage,
+        selectFixPreset,
+        deletedPages,
+        toggleDeletePage,
+        restoreAllDeletedPages,
+        canUndo: historyPast.length > 0,
+        undo,
+        clearFixResult: () => setFixResult(null),
         toastMsg,
         showToast,
         updateSettings,
         updateOverlays,
+        switchStudioMode,
+        resetSettings,
         applyPreset,
         handleFileIncoming,
         loadSampleReport,
@@ -370,26 +698,29 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         handleAutoFix,
         handleDownloadTextReport,
         saveCalibration,
+        signInDemo,
+        signOutDemo,
         openUnlockModal: () => setUnlockOpen(true),
         openEcoModal: () => setEcoOpen(true),
         openPricingModal: () => setPricingOpen(true),
+        openCookieModal: () => setCookieOpen(true),
         setPlanTierPreview,
       }}
     >
       {children}
 
-      {/* Global Toast (Bright Paper-Glass) */}
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 rounded-xl bg-white text-[#1d352a] px-4 py-3 text-sm font-semibold shadow-xl border border-[#bbf7d0] flex items-center gap-2.5 max-w-md"
+          className="fixed bottom-5 right-5 z-50 rounded-full bg-white text-[#1d352a] px-4 py-2.5 text-sm font-semibold shadow-xl border border-[#bbf7d0] flex items-center gap-2.5 max-w-md"
         >
           <span className="size-2.5 rounded-full bg-[#16a34a] shrink-0" />
-          <span>{toastMsg}</span>
+          <span className="truncate">{toastMsg}</span>
         </div>
       )}
 
-      {/* Global Modals */}
+      <CookieConsent manageOpen={cookieOpen} onManageOpenChange={setCookieOpen} />
+
       <UnlockCreditDialog
         open={unlockOpen}
         onOpenChange={setUnlockOpen}
@@ -398,13 +729,19 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
           const updated = spendGreenCoinsForCredit(usage);
           if (updated) {
             setUsage(updated);
-            showToast("Redeemed 30 Green Coins for +1 run.");
+            const rem = getRemainingChecks(updated);
+            showToast(
+              `Redeemed ${GREEN_COIN_UNLOCK_COST} Green Coins (+1 run · ${rem}/${updated.dailyFreeLimit}).`
+            );
           }
         }}
         onCompleteAdReward={() => {
           const updated = grantAdRewardCredit(usage);
-          setUsage(updated);
-          showToast("Sponsor spot finished. +1 run unlocked.");
+          if (updated) {
+            setUsage(updated);
+            const rem = getRemainingChecks(updated);
+            showToast(`Sponsor spot finished (+1 run · ${rem}/${updated.dailyFreeLimit}).`);
+          }
         }}
         onOpenPricing={() => {
           setUnlockOpen(false);
@@ -420,7 +757,10 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
           const updated = spendGreenCoinsForCredit(usage);
           if (updated) {
             setUsage(updated);
-            showToast("Redeemed 30 Green Coins for +1 bonus run.");
+            const rem = getRemainingChecks(updated);
+            showToast(
+              `Redeemed ${GREEN_COIN_UNLOCK_COST} Green Coins (+1 run · ${rem}/${updated.dailyFreeLimit}).`
+            );
           }
         }}
       />
