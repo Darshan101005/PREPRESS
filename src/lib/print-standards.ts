@@ -3,7 +3,89 @@ export type PaperCategory = "document" | "photo";
 export type ScaleMode = "actual" | "fit" | "fill";
 export type DuplexMode = "single" | "duplex-long" | "duplex-short";
 export type BindingSide = "left" | "top" | "right";
-export type CurrencyCode = "INR" | "USD";
+export type CurrencyCode = "INR" | "USD" | "EUR" | "GBP";
+export type MeasurementUnit = "mm" | "cm" | "in";
+export type PassportSheetId = "4x6" | "5x7" | "a4";
+export type ImpositionMode = "1-up" | "2-up" | "4-up";
+export type ColorSimulation = "srgb" | "eco-draft" | "warm-matte" | "laser-bw" | "photocopy";
+export type PhotoFinish = "glossy" | "luster" | "matte";
+export type PhotoFilter = "natural" | "warm" | "bw-studio";
+
+export interface PaperStockSpec {
+  id: string;
+  gsm: number;
+  label: string;
+  mmPerSheet: number;
+  category: "document" | "photo";
+}
+
+export const PAPER_STOCKS: PaperStockSpec[] = [
+  { id: "70gsm", gsm: 70, label: "70 gsm Economy Copy", mmPerSheet: 0.09, category: "document" },
+  { id: "80gsm", gsm: 80, label: "80 gsm Standard Office", mmPerSheet: 0.105, category: "document" },
+  { id: "100gsm", gsm: 100, label: "100 gsm Thesis / Laser", mmPerSheet: 0.128, category: "document" },
+  { id: "130gsm", gsm: 130, label: "130 gsm Gloss Brochure", mmPerSheet: 0.145, category: "document" },
+  { id: "170gsm", gsm: 170, label: "170 gsm Heavy Silk", mmPerSheet: 0.19, category: "document" },
+  { id: "240gsm", gsm: 240, label: "240 gsm Lustre RC Photo", mmPerSheet: 0.25, category: "photo" },
+  { id: "260gsm", gsm: 260, label: "260 gsm Glossy Photo Lab", mmPerSheet: 0.28, category: "photo" },
+  { id: "300gsm", gsm: 300, label: "300 gsm Fine Art Matte", mmPerSheet: 0.34, category: "photo" },
+];
+
+export interface BulkSlab {
+  id: string;
+  minPages: number;
+  maxPages: number | null;
+  bwRate: number;
+  colorRate: number;
+}
+
+export interface PrintCostConfig {
+  currency: CurrencyCode;
+  colorMixMode: "all-bw" | "all-color" | "mixed";
+  mixedColorPages: number;
+  bwSingleRate: number;
+  bwDuplexSheetRate: number;
+  colorSingleRate: number;
+  colorDuplexSheetRate: number;
+  useBulkSlabs: boolean;
+  slabMode: "tiered" | "flat";
+  slabs: BulkSlab[];
+  bindingFeePerCopy: number;
+  coverSheetFeePerCopy: number;
+}
+
+export const DEFAULT_COST_CONFIG: PrintCostConfig = {
+  currency: "INR",
+  colorMixMode: "all-color",
+  mixedColorPages: 0,
+  bwSingleRate: 0,
+  bwDuplexSheetRate: 0,
+  colorSingleRate: 0,
+  colorDuplexSheetRate: 0,
+  useBulkSlabs: false,
+  slabMode: "tiered",
+  slabs: [
+    { id: "slab-1", minPages: 1, maxPages: 20, bwRate: 2, colorRate: 10 },
+    { id: "slab-2", minPages: 21, maxPages: null, bwRate: 1.5, colorRate: 8 },
+  ],
+  bindingFeePerCopy: 0,
+  coverSheetFeePerCopy: 0,
+};
+
+export const BOOK_COVER_COLORS = [
+  { id: "emerald", label: "Forest Green", hex: "#15803d", border: "#166534" },
+  { id: "orange", label: "Signal Orange", hex: "#ea580c", border: "#c2410c" },
+  { id: "navy", label: "Academic Navy", hex: "#1e3a5f", border: "#152a45" },
+  { id: "linen", label: "Warm Linen", hex: "#d6cfc2", border: "#b8afa0" },
+  { id: "slate", label: "Cool Slate", hex: "#475569", border: "#334155" },
+] as const;
+
+export const COLOR_SIMULATIONS: { id: ColorSimulation; label: string; cssFilter: string }[] = [
+  { id: "srgb", label: "Standard Color (sRGB)", cssFilter: "none" },
+  { id: "eco-draft", label: "Draft / Eco Ink Saver", cssFilter: "contrast(0.88) brightness(1.07) saturate(0.72)" },
+  { id: "warm-matte", label: "Warm Matte Paper", cssFilter: "sepia(0.14) contrast(0.95) brightness(0.99)" },
+  { id: "laser-bw", label: "High-Contrast Laser B&W", cssFilter: "grayscale(100%) contrast(1.22)" },
+  { id: "photocopy", label: "Photocopy-Safe Grayscale", cssFilter: "grayscale(100%) contrast(1.08) brightness(1.03)" },
+];
 
 export interface PaperSizeSpec {
   id: string;
@@ -85,11 +167,29 @@ export interface PrintSettings {
   pageRange: string;
   copies: number;
   currency: CurrencyCode;
+  measurementUnit: MeasurementUnit;
   bwCostPerPage: number;
   colorCostPerPage: number;
   bindingCostPerCopy: number;
+  costConfig: PrintCostConfig;
+  paperStockId: string;
+  bookCoverColorId: string;
+  imposition: ImpositionMode;
+  colorSimulation: ColorSimulation;
+  nudgeXMm: number;
+  nudgeYMm: number;
+  centerInSafeFrame: boolean;
+  mirrorDuplexX: boolean;
+  stampPageNumbers: boolean;
+  photoPanX: number;
+  photoPanY: number;
+  photoBrightness: number;
+  photoContrast: number;
+  photoFinish: PhotoFinish;
+  photoFilter: PhotoFilter;
+  photoTargetDpi: number;
+  passportSheetId: PassportSheetId;
   overlays: OverlayToggles;
-  // Backwards-compatible computed convenience mirrors
   duplex: boolean;
   grayscalePreview: boolean;
 }
@@ -250,18 +350,18 @@ export const PAPER_SIZES: PaperSizeSpec[] = [
 export const PRINTER_PROFILES: PrinterProfileSpec[] = [
   {
     id: "universal-safe",
-    name: "Print Shop / Unknown (Safe 5 mm Default)",
-    shortName: "Safe Default (5 mm)",
+    name: "Standard Printer (Safe 5 mm)",
+    shortName: "Standard Printer (5 mm)",
     category: "universal",
     isDefault: true,
-    examples: "Safe across 98% of home, college, and local copy shop printers",
-    hardwareMarginMm: { top: 5, right: 5, bottom: 12, left: 5 },
-    recommendedSafeMarginMm: 14,
+    examples: "Standard across office lasers, print shops, Canon, Epson & Brother",
+    hardwareMarginMm: { top: 5, right: 5, bottom: 5, left: 5 },
+    recommendedSafeMarginMm: 10,
     requiresBleedMm: 0,
     minRecommendedDpi: 200,
     optimalDpi: 300,
     duplexShiftToleranceMm: 2,
-    notes: "Protects side edges (5 mm) and inkjet trailing roller grip (12 mm).",
+    notes: "Uniform 5 mm safe border on all 4 sides — works across office lasers, copy shops, Canon, Epson, and Brother.",
   },
   {
     id: "hp-inkjet",
@@ -478,8 +578,8 @@ export const BINDING_PROFILES: BindingProfileSpec[] = [
 
 export const USE_CASE_PRESETS: UseCasePreset[] = [
   {
-    id: "college-report",
-    label: "College Report",
+    id: "spiral-report",
+    label: "Spiral Report",
     subtitle: "A4 · Color · Spiral 15 mm",
     patch: {
       mode: "document",
@@ -487,145 +587,145 @@ export const USE_CASE_PRESETS: UseCasePreset[] = [
       orientation: "portrait",
       scaleMode: "actual",
       colorMode: "color",
+      colorSimulation: "srgb",
       grayscalePreview: false,
       duplexMode: "single",
       duplex: false,
       bindingId: "spiral",
       bindingSide: "left",
       bindingMarginMm: 15,
-      bindingCostPerCopy: 40,
-    },
-  },
-  {
-    id: "lab-record",
-    label: "Lab Record",
-    subtitle: "A4 · B&W · Spiral 18 mm",
-    patch: {
-      mode: "document",
-      paperSizeId: "a4",
-      orientation: "portrait",
-      scaleMode: "actual",
-      colorMode: "bw",
-      grayscalePreview: true,
-      duplexMode: "single",
-      duplex: false,
-      bindingId: "spiral",
-      bindingSide: "left",
-      bindingMarginMm: 18,
-      bindingCostPerCopy: 40,
+      paperStockId: "80gsm",
     },
   },
   {
     id: "thesis",
-    label: "University Thesis",
-    subtitle: "A4 · Duplex · Hardbind 22 mm",
+    label: "Bound Thesis",
+    subtitle: "A4 · Duplex · Hardbind 22 mm · 100 gsm",
     patch: {
       mode: "document",
       paperSizeId: "a4",
+      paperStockId: "100gsm",
       orientation: "portrait",
       scaleMode: "actual",
       colorMode: "bw",
+      colorSimulation: "srgb",
       grayscalePreview: true,
       duplexMode: "duplex-long",
       duplex: true,
       bindingId: "hardbind",
       bindingSide: "left",
       bindingMarginMm: 22,
-      bindingCostPerCopy: 180,
     },
   },
   {
     id: "notes-eco",
-    label: "Notes (Save Paper)",
-    subtitle: "A4 · Fit · B&W · Duplex",
+    label: "Eco Notes (2-Side)",
+    subtitle: "A4 · B&W · Double-Sided · Staple",
     patch: {
       mode: "document",
       paperSizeId: "a4",
+      paperStockId: "80gsm",
       orientation: "portrait",
       scaleMode: "fit",
       colorMode: "bw",
+      colorSimulation: "srgb",
       grayscalePreview: true,
       duplexMode: "duplex-long",
       duplex: true,
       bindingId: "staple",
       bindingSide: "left",
       bindingMarginMm: 12,
-      bindingCostPerCopy: 5,
     },
   },
   {
     id: "poster-a3",
     label: "A3 Poster",
-    subtitle: "A3 · Fill · Color · Unbound",
+    subtitle: "A3 · Copy Center · Full Color · Unbound",
     patch: {
       mode: "document",
       paperSizeId: "a3",
+      printerProfileId: "college-copier",
+      paperStockId: "130gsm",
       orientation: "portrait",
       scaleMode: "fill",
       colorMode: "color",
+      colorSimulation: "srgb",
       grayscalePreview: false,
       duplexMode: "single",
       duplex: false,
       bindingId: "none",
       bindingMarginMm: 0,
-      bindingCostPerCopy: 0,
-    },
-  },
-  {
-    id: "resume",
-    label: "Resume / CV",
-    subtitle: "A4 · 100% · Unbound",
-    patch: {
-      mode: "document",
-      paperSizeId: "a4",
-      orientation: "portrait",
-      scaleMode: "actual",
-      colorMode: "color",
-      grayscalePreview: false,
-      duplexMode: "single",
-      duplex: false,
-      bindingId: "none",
-      bindingMarginMm: 0,
-      bindingCostPerCopy: 0,
-    },
-  },
-  {
-    id: "booklet-a5",
-    label: "A5 Booklet",
-    subtitle: "A5 · Fit · Duplex · Fold",
-    patch: {
-      mode: "document",
-      paperSizeId: "a5",
-      orientation: "portrait",
-      scaleMode: "fit",
-      colorMode: "bw",
-      grayscalePreview: true,
-      duplexMode: "duplex-long",
-      duplex: true,
-      bindingId: "saddle-stitch",
-      bindingSide: "left",
-      bindingMarginMm: 12,
-      bindingCostPerCopy: 20,
     },
   },
   {
     id: "photolab-4x6",
     label: "Photo Lab 4×6",
-    subtitle: "300 DPI · Minilab · 2% Safe",
+    subtitle: "4×6 in · Minilab · 300 DPI · Borderless",
     patch: {
       mode: "photo",
       paperSizeId: "photo-4x6",
       printerProfileId: "photo-minilab",
+      paperStockId: "260gsm",
+      photoTargetDpi: 300,
       colorMode: "color",
       grayscalePreview: false,
       bindingId: "none",
       bindingMarginMm: 0,
-      bindingCostPerCopy: 0,
+      photoFitMode: "fill-crop",
+    },
+  },
+  {
+    id: "photolab-5x7",
+    label: "5×7 Portrait",
+    subtitle: "5×7 in · 300 DPI · Framed Portrait",
+    patch: {
+      mode: "photo",
+      paperSizeId: "photo-5x7",
+      printerProfileId: "photo-minilab",
+      paperStockId: "260gsm",
+      photoTargetDpi: 300,
+      colorMode: "color",
+      grayscalePreview: false,
+      bindingId: "none",
+      photoFitMode: "fill-crop",
+    },
+  },
+  {
+    id: "photolab-8x10",
+    label: "8×10 Gallery",
+    subtitle: "8×10 in · White Border · 600 DPI",
+    patch: {
+      mode: "photo",
+      paperSizeId: "photo-8x10",
+      printerProfileId: "photo-minilab",
+      paperStockId: "300gsm",
+      photoTargetDpi: 600,
+      colorMode: "color",
+      grayscalePreview: false,
+      bindingId: "none",
+      photoFitMode: "fit-border",
+    },
+  },
+  {
+    id: "photolab-passport",
+    label: "Passport Sheet",
+    subtitle: "35×45 mm · 4×6 / 5×7 / A4 Sheet",
+    patch: {
+      mode: "photo",
+      paperSizeId: "photo-passport-intl",
+      passportSheetId: "4x6",
+      orientation: "portrait",
+      printerProfileId: "photo-minilab",
+      paperStockId: "260gsm",
+      photoTargetDpi: 300,
+      colorMode: "color",
+      grayscalePreview: false,
+      bindingId: "none",
+      photoFitMode: "fill-crop",
     },
   },
 ];
 
-// Default is UNBOUND ("none") per user request — never forces spiral binding by default!
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   mode: "document",
   paperSizeId: "a4",
@@ -645,9 +745,28 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   pageRange: "",
   copies: 1,
   currency: "INR",
-  bwCostPerPage: 2,
-  colorCostPerPage: 10,
+  measurementUnit: "mm",
+  bwCostPerPage: 0,
+  colorCostPerPage: 0,
   bindingCostPerCopy: 0,
+  costConfig: DEFAULT_COST_CONFIG,
+  paperStockId: "80gsm",
+  bookCoverColorId: "emerald",
+  imposition: "1-up",
+  colorSimulation: "srgb",
+  nudgeXMm: 0,
+  nudgeYMm: 0,
+  centerInSafeFrame: true,
+  mirrorDuplexX: true,
+  stampPageNumbers: false,
+  photoPanX: 50,
+  photoPanY: 50,
+  photoBrightness: 100,
+  photoContrast: 100,
+  photoFinish: "luster",
+  photoFilter: "natural",
+  photoTargetDpi: 300,
+  passportSheetId: "4x6",
   overlays: {
     showRedZone: true,
     showBindingStrip: true,
@@ -716,29 +835,58 @@ export function parsePageRange(rangeText: string, totalPages: number): number[] 
 
 export function computePrintEconomics(
   totalPages: number,
-  blankPagesCount: number,
-  settings: PrintSettings
+  blankPages: number[] | number,
+  settings: PrintSettings,
+  deletedPages: number[] = []
 ) {
   const selectedPages = parsePageRange(settings.pageRange, totalPages);
-  const effectivePages = settings.overlays.removeBlankPages
-    ? Math.max(1, selectedPages.length - blankPagesCount)
-    : selectedPages.length;
+  const deletedSet = new Set(deletedPages);
+  const blankSet = new Set(
+    Array.isArray(blankPages)
+      ? settings.overlays.removeBlankPages
+        ? blankPages
+        : []
+      : []
+  );
+  const effectivePages = Array.isArray(blankPages)
+    ? Math.max(
+        0,
+        selectedPages.filter((p) => !deletedSet.has(p) && !blankSet.has(p)).length
+      )
+    : Math.max(
+        0,
+        selectedPages.length -
+          deletedSet.size -
+          (settings.overlays.removeBlankPages ? blankPages : 0)
+      );
   const isDuplex = settings.duplexMode !== "single";
-  const sheetsPerCopy = isDuplex ? Math.ceil(effectivePages / 2) : effectivePages;
+  const pagesPerSide = settings.imposition === "4-up" ? 4 : settings.imposition === "2-up" ? 2 : 1;
+  const logicalSides = Math.ceil(effectivePages / pagesPerSide);
+  const sheetsPerCopy = isDuplex ? Math.ceil(logicalSides / 2) : logicalSides;
   const totalSheets = sheetsPerCopy * Math.max(1, settings.copies);
   const perPageRate =
     settings.colorMode === "bw" ? settings.bwCostPerPage : settings.colorCostPerPage;
   const bindRate = settings.bindingId === "none" ? 0 : settings.bindingCostPerCopy;
   const totalCost =
-    (effectivePages * perPageRate + bindRate) * Math.max(1, settings.copies);
-  const symbol = settings.currency === "INR" ? "₹" : "$";
+    (logicalSides * perPageRate + bindRate) * Math.max(1, settings.copies);
+  const symbolMap: Record<CurrencyCode, string> = {
+    INR: "₹",
+    USD: "$",
+    EUR: "€",
+    GBP: "£",
+  };
+  const symbol = symbolMap[settings.currency] ?? "$";
+  const stock = PAPER_STOCKS.find((s) => s.id === settings.paperStockId) ?? PAPER_STOCKS[1];
+  const spineMm = Number((sheetsPerCopy * stock.mmPerSheet).toFixed(1));
   return {
     selectedCount: selectedPages.length,
     effectivePages,
     sheetsPerCopy,
     totalSheets,
     totalCost,
-    formattedCost: `${symbol}${totalCost.toFixed(settings.currency === "USD" ? 2 : 0)}`,
+    spineMm,
+    stockGsm: stock.gsm,
+    formattedCost: `${symbol}${totalCost.toFixed(settings.currency === "INR" ? 0 : 2)}`,
     symbol,
   };
 }
@@ -801,16 +949,154 @@ export function computePageZonesMm(settings: PrintSettings, pageNumber: number) 
   };
 }
 
+export function computeCustomPrintCost(
+  totalPages: number,
+  blankPages: number[],
+  settings: PrintSettings,
+  deletedPages: number[] = []
+) {
+  const cfg = settings.costConfig;
+  const selectedPages = parsePageRange(settings.pageRange, totalPages);
+  const blankSet = new Set(blankPages);
+  const deletedSet = new Set(deletedPages);
+  const effectivePageList = selectedPages.filter(
+    (p) => !deletedSet.has(p) && (!settings.overlays.removeBlankPages || !blankSet.has(p))
+  );
+  const effectivePages = Math.max(0, effectivePageList.length);
+  const copies = Math.max(1, settings.copies);
+  const isDuplex = settings.duplexMode !== "single";
+
+  const colorPages =
+    cfg.colorMixMode === "all-color"
+      ? effectivePages
+      : cfg.colorMixMode === "all-bw"
+        ? 0
+        : Math.max(0, Math.min(effectivePages, cfg.mixedColorPages));
+  const bwPages = Math.max(0, effectivePages - colorPages);
+
+  const calcSlabCost = (count: number, kind: "bw" | "color") => {
+    if (count <= 0) return 0;
+    const sorted = [...cfg.slabs].sort((a, b) => a.minPages - b.minPages);
+    if (sorted.length === 0) return 0;
+
+    if (cfg.slabMode === "flat") {
+      const matched =
+        sorted.find(
+          (s) => count >= s.minPages && (s.maxPages === null || count <= s.maxPages)
+        ) ?? sorted[sorted.length - 1];
+      return count * (kind === "bw" ? matched.bwRate : matched.colorRate);
+    }
+
+    let remaining = count;
+    let sum = 0;
+    for (const slab of sorted) {
+      if (remaining <= 0) break;
+      const cap =
+        slab.maxPages === null ? remaining : Math.max(0, slab.maxPages - slab.minPages + 1);
+      const take = Math.min(remaining, cap);
+      sum += take * (kind === "bw" ? slab.bwRate : slab.colorRate);
+      remaining -= take;
+    }
+    return sum;
+  };
+
+  let bwPrintPerCopy = 0;
+  let colorPrintPerCopy = 0;
+
+  if (cfg.useBulkSlabs) {
+    bwPrintPerCopy = calcSlabCost(bwPages * copies, "bw") / copies;
+    colorPrintPerCopy = calcSlabCost(colorPages * copies, "color") / copies;
+    if (isDuplex) {
+      const bwDuplexFactor =
+        cfg.bwSingleRate > 0 && cfg.bwDuplexSheetRate > 0
+          ? cfg.bwDuplexSheetRate / (cfg.bwSingleRate * 2)
+          : 1;
+      const colorDuplexFactor =
+        cfg.colorSingleRate > 0 && cfg.colorDuplexSheetRate > 0
+          ? cfg.colorDuplexSheetRate / (cfg.colorSingleRate * 2)
+          : 1;
+      bwPrintPerCopy *= bwDuplexFactor;
+      colorPrintPerCopy *= colorDuplexFactor;
+    }
+  } else if (isDuplex) {
+    const bwSheets = Math.ceil(bwPages / 2);
+    const colorSheets = Math.ceil(colorPages / 2);
+    const bwFullPairs = Math.floor(bwPages / 2);
+    const bwRemainder = bwPages % 2;
+    const colorFullPairs = Math.floor(colorPages / 2);
+    const colorRemainder = colorPages % 2;
+
+    bwPrintPerCopy =
+      cfg.bwDuplexSheetRate > 0
+        ? bwFullPairs * cfg.bwDuplexSheetRate +
+          bwRemainder * (cfg.bwSingleRate > 0 ? cfg.bwSingleRate : cfg.bwDuplexSheetRate)
+        : bwSheets * 2 * cfg.bwSingleRate;
+    colorPrintPerCopy =
+      cfg.colorDuplexSheetRate > 0
+        ? colorFullPairs * cfg.colorDuplexSheetRate +
+          colorRemainder *
+            (cfg.colorSingleRate > 0 ? cfg.colorSingleRate : cfg.colorDuplexSheetRate)
+        : colorSheets * 2 * cfg.colorSingleRate;
+  } else {
+    bwPrintPerCopy = bwPages * cfg.bwSingleRate;
+    colorPrintPerCopy = colorPages * cfg.colorSingleRate;
+  }
+
+  const bindingPerCopy = settings.bindingId === "none" ? 0 : cfg.bindingFeePerCopy;
+  const coverPerCopy = cfg.coverSheetFeePerCopy;
+  const perCopyTotal = bwPrintPerCopy + colorPrintPerCopy + bindingPerCopy + coverPerCopy;
+  const grandTotal = perCopyTotal * copies;
+
+  const symbolMap: Record<CurrencyCode, string> = {
+    INR: "₹",
+    USD: "$",
+    EUR: "€",
+    GBP: "£",
+  };
+  const symbol = symbolMap[cfg.currency] ?? "₹";
+  const fmt = (n: number) =>
+    `${symbol}${cfg.currency === "INR" ? Math.round(n * 100) / 100 : n.toFixed(2)}`;
+
+  const hasRates =
+    cfg.bwSingleRate > 0 ||
+    cfg.bwDuplexSheetRate > 0 ||
+    cfg.colorSingleRate > 0 ||
+    cfg.colorDuplexSheetRate > 0 ||
+    cfg.useBulkSlabs ||
+    bindingPerCopy > 0 ||
+    coverPerCopy > 0;
+
+  return {
+    symbol,
+    hasRates,
+    effectivePages,
+    bwPages,
+    colorPages,
+    sheetsPerCopy: isDuplex ? Math.ceil(effectivePages / 2) : effectivePages,
+    totalSheets: (isDuplex ? Math.ceil(effectivePages / 2) : effectivePages) * copies,
+    bwTotal: bwPrintPerCopy * copies,
+    colorTotal: colorPrintPerCopy * copies,
+    bindingTotal: bindingPerCopy * copies,
+    coverTotal: coverPerCopy * copies,
+    perCopyTotal,
+    grandTotal,
+    formattedGrandTotal: fmt(grandTotal),
+    formattedPerCopy: fmt(perCopyTotal),
+    fmt,
+  };
+}
+
 export function buildPrintShopInstructions(
   fileName: string,
   totalPages: number,
-  blankPages: number,
-  settings: PrintSettings
+  blankPages: number[] | number,
+  settings: PrintSettings,
+  deletedPages: number[] = []
 ): string {
   const paper = getPaperSpec(settings.paperSizeId);
   const dims = getOrientedDimensionsMm(paper, settings.orientation);
   const binding = getBindingSpec(settings.bindingId);
-  const econ = computePrintEconomics(totalPages, blankPages, settings);
+  const econ = computePrintEconomics(totalPages, blankPages, settings, deletedPages);
 
   const scaleLabel =
     settings.scaleMode === "actual"
@@ -827,8 +1113,10 @@ export function buildPrintShopInstructions(
         : "Double-sided (flip on short edge)";
 
   return [
-    `PRINT SHOP INSTRUCTIONS (${fileName})`,
+    `PRINT SHOP INSTRUCTIONS`,
+    `File: ${fileName}`,
     `Paper: ${paper.shortName} (${dims.widthMm} × ${dims.heightMm} mm), ${settings.orientation}`,
+    `Stock: ${econ.stockGsm} gsm · Est. Spine ${econ.spineMm} mm`,
     `Scale: ${scaleLabel}`,
     `Color & Sides: ${settings.colorMode === "bw" ? "Black & White" : "Full Color"} · ${sidesLabel}`,
     `Binding: ${
@@ -837,7 +1125,6 @@ export function buildPrintShopInstructions(
         : `${binding.shortName} on ${settings.bindingSide} edge (${settings.bindingMarginMm} mm safe clearance)`
     }`,
     `Pages & Copies: ${settings.pageRange.trim() || `All (${totalPages} pages)`} × ${settings.copies} copy (${econ.totalSheets} physical sheets)`,
-    `Estimated Total: ${econ.formattedCost}`,
   ].join("\n");
 }
 
@@ -847,6 +1134,19 @@ export function mmToCm(mm: number): string {
 
 export function mmToInches(mm: number): string {
   return (mm / 25.4).toFixed(2);
+}
+
+export function formatUnit(mm: number, unit: MeasurementUnit, signed = false): string {
+  const prefix = signed && mm > 0 ? "+" : "";
+  if (unit === "cm") return `${prefix}${(mm / 10).toFixed(2).replace(/\.00$/, "")} cm`;
+  if (unit === "in") return `${prefix}${(mm / 25.4).toFixed(2)} in`;
+  return `${prefix}${Number(mm.toFixed(1))} mm`;
+}
+
+export function formatDimsPair(wMm: number, hMm: number, unit: MeasurementUnit): string {
+  if (unit === "cm") return `${(wMm / 10).toFixed(1)} × ${(hMm / 10).toFixed(1)} cm`;
+  if (unit === "in") return `${(wMm / 25.4).toFixed(2)} × ${(hMm / 25.4).toFixed(2)} in`;
+  return `${Number(wMm.toFixed(1))} × ${Number(hMm.toFixed(1))} mm`;
 }
 
 export function ptToMm(pt: number): number {

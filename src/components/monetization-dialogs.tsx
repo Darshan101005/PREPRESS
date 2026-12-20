@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import {
   Check,
   CreditCard,
+  FileCheck2,
   PlayCircle,
   ShieldCheck,
 } from "lucide-react";
@@ -16,14 +17,9 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { GoldCoin3D } from "./brand-assets";
 import {
-  CarbonEmission3D,
-  Droplet3D,
-  GoldCoin3D,
-  SaveTrees3D,
-} from "./brand-assets";
-import {
-  formatTreesSaved,
+  canRefillCredits,
   GREEN_COIN_UNLOCK_COST,
   PlanTier,
   UsageState,
@@ -64,7 +60,9 @@ export function UnlockCreditDialog({
     return () => clearTimeout(timer);
   }, [adPlaying, adSecondsLeft, onCompleteAdReward, onOpenChange]);
 
-  const canSpendCoins = usage.greenCoins >= GREEN_COIN_UNLOCK_COST;
+  const refill = canRefillCredits(usage);
+  const canSpendCoins = refill.allowed && usage.greenCoins >= GREEN_COIN_UNLOCK_COST;
+  const canWatchAd = refill.allowed;
 
   return (
     <Dialog
@@ -77,24 +75,37 @@ export function UnlockCreditDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="sm:max-w-lg rounded-2xl p-6 bg-white border border-[#dde3d7]">
+      <DialogContent className="sm:max-w-lg rounded-2xl p-6 bg-white border border-[#dce7d8]">
         <DialogHeader>
-          <DialogTitle className="font-display text-lg font-bold text-[#0f1f18]">
-            Unlock another preflight run
-          </DialogTitle>
-          <DialogDescription className="text-xs text-[#4e5d55]">
-            Starter accounts receive 3 fresh runs daily. Continue using Green Coins, a brief sponsor spot, or an unlimited plan.
+          <div className="flex items-center justify-between gap-2 pr-6">
+            <DialogTitle className="font-display text-lg font-bold text-[#1d352a]">
+              Preflight run credits
+            </DialogTitle>
+            {usage.planTier === "free" && (
+              <span className="font-measure text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#fff5eb] border border-[#fdba74] text-[#9a3412]">
+                {refill.remaining}/{refill.limit} runs
+              </span>
+            )}
+          </div>
+          <DialogDescription className="text-xs text-[#52685d]">
+            Starter accounts hold up to {refill.limit} runs ({refill.limit}/{refill.limit}). Once exhausted to 0/{refill.limit}, refill up to {refill.limit}/{refill.limit} with Green Coins or a brief sponsor spot.
           </DialogDescription>
         </DialogHeader>
 
+        {!refill.allowed && !adPlaying && (
+          <div className="rounded-xl bg-[#f7faf5] border border-[#dce7d8] px-3.5 py-2.5 text-xs font-medium text-[#52685d]">
+            {refill.reason}
+          </div>
+        )}
+
         {adPlaying ? (
-          <div className="my-3 rounded-xl bg-gradient-to-br from-[#ecfdf3] via-white to-[#fff5eb] border border-[#cde5d0] p-6 text-[#1d352a] text-center space-y-4">
+          <div className="my-3 rounded-xl bg-[#f7faf5] border border-[#cde5d0] p-6 text-[#1d352a] text-center space-y-4">
             <div className="font-measure text-[11px] font-semibold text-[#ea580c]">
               Sponsor Rewarded Slot (AdSense Ready)
             </div>
             <div className="space-y-1">
               <p className="font-display text-base font-bold">
-                Keeping local browser preflight free for students
+                Keeping browser-private preflight free for students
               </p>
               <p className="text-xs text-[#52685d]">
                 Your run unlocks in {adSecondsLeft}s...
@@ -112,7 +123,7 @@ export function UnlockCreditDialog({
                     Redeem {GREEN_COIN_UNLOCK_COST} Green Coins
                   </div>
                   <p className="text-xs text-[#52685d]">
-                    Balance: <strong className="font-measure text-[#15803d]">{usage.greenCoins}</strong> coins earned from paper saved.
+                    Balance: <strong className="font-measure text-[#15803d]">{usage.greenCoins}</strong> coins.
                   </p>
                 </div>
               </div>
@@ -121,15 +132,17 @@ export function UnlockCreditDialog({
                 disabled={!canSpendCoins}
                 onClick={() => {
                   onRedeemCoins();
-                  onOpenChange(false);
+                  if (refill.remaining + 1 >= refill.limit) {
+                    onOpenChange(false);
+                  }
                 }}
-                className="bg-[#16a34a] hover:bg-[#15803d] text-white shrink-0 pressable"
+                className="rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white shrink-0 pressable"
               >
                 Use {GREEN_COIN_UNLOCK_COST}
               </Button>
             </div>
 
-            <div className="rounded-xl border border-[#fdba74] bg-[#fff7f0] p-4 flex items-center justify-between gap-3">
+            <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 flex items-center justify-between gap-3">
               <div className="flex items-start gap-3">
                 <PlayCircle className="size-5 text-[#ea580c] shrink-0 mt-0.5" />
                 <div>
@@ -137,18 +150,18 @@ export function UnlockCreditDialog({
                     Watch 5-second sponsor spot
                   </div>
                   <p className="text-xs text-[#52685d]">
-                    Unlock +1 full check and Auto-Fix download free without subscribing.
+                    Add +1 run (up to {refill.limit}/{refill.limit}) with Auto-Fix export free.
                   </p>
                 </div>
               </div>
               <Button
                 size="sm"
-                variant="outline"
+                disabled={!canWatchAd}
                 onClick={() => {
                   setAdSecondsLeft(5);
                   setAdPlaying(true);
                 }}
-                className="border-[#fb923c] text-[#c2410c] hover:bg-[#ffedd5] shrink-0 pressable"
+                className="rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white shrink-0 pressable"
               >
                 Watch (5s)
               </Button>
@@ -159,20 +172,21 @@ export function UnlockCreditDialog({
                 <CreditCard className="size-5 text-[#16a34a] shrink-0 mt-0.5" />
                 <div>
                   <div className="text-sm font-bold text-[#1d352a]">
-                    Go unlimited with Dodo Payments
+                    Upgrade to Pro or Business
                   </div>
                   <p className="text-xs text-[#52685d]">
-                    Unlimited PDF, DOCX, and Photo Lab exports with zero ads.
+                    Unlimited PDF, Word, and Photo Lab exports with zero ads.
                   </p>
                 </div>
               </div>
               <Button
                 size="sm"
+                variant="outline"
                 onClick={() => {
                   onOpenChange(false);
                   onOpenPricing();
                 }}
-                className="bg-[#16a34a] hover:bg-[#15803d] text-white shrink-0 pressable"
+                className="rounded-full border-[#dce7d8] text-[#1d352a] shrink-0 pressable"
               >
                 View plans
               </Button>
@@ -197,31 +211,36 @@ export function EcoWalletDialog({
   usage,
   onRedeemCoins,
 }: EcoWalletDialogProps) {
-  const canSpend = usage.greenCoins >= GREEN_COIN_UNLOCK_COST;
+  const refill = canRefillCredits(usage);
+  const canSpend = refill.allowed && usage.greenCoins >= GREEN_COIN_UNLOCK_COST;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg rounded-2xl p-6 bg-white border border-[#dde3d7]">
+      <DialogContent className="sm:max-w-md rounded-2xl p-6 bg-white border border-[#dce7d8]">
         <DialogHeader>
-          <DialogTitle className="font-display text-lg font-bold text-[#0f1f18]">
-            Green Coins & Paper Saved Ledger
-          </DialogTitle>
-          <DialogDescription className="text-xs text-[#4e5d55]">
-            Every caught misprint preserves physical paper, ink, and water. Redeem 30 coins for an extra run.
+          <div className="flex items-center justify-between gap-2 pr-6">
+            <DialogTitle className="font-display text-lg font-bold text-[#1d352a]">
+              Green Coins Wallet
+            </DialogTitle>
+            {usage.planTier === "free" && (
+              <span className="font-measure text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#fff5eb] border border-[#fdba74] text-[#9a3412]">
+                {refill.remaining}/{refill.limit} runs
+              </span>
+            )}
+          </div>
+          <DialogDescription className="text-xs text-[#52685d]">
+            Earn +3 Green Coins per file check. When your runs reach 0/{refill.limit}, redeem {GREEN_COIN_UNLOCK_COST} coins per run to refill up to {refill.limit}/{refill.limit}.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-2 gap-3 my-2">
-          <div className="rounded-xl bg-white border border-[#dce7d8] text-[#1d352a] p-4 col-span-2 flex items-center justify-between gap-3">
+        <div className="space-y-3 my-2">
+          <div className="rounded-xl bg-[#f7faf5] border border-[#dce7d8] p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <GoldCoin3D size={38} />
+              <GoldCoin3D size={40} />
               <div>
                 <div className="text-xs text-[#52685d] font-semibold">Available balance</div>
-                <div className="font-measure text-3xl font-bold text-[#15803d] mt-0.5 flex items-baseline gap-2">
-                  <span>{usage.greenCoins}</span>
-                  <span className="text-xs font-sans font-semibold text-[#52685d]">
-                    Green Coins
-                  </span>
+                <div className="font-measure text-3xl font-bold text-[#15803d] leading-tight">
+                  {usage.greenCoins}
                 </div>
               </div>
             </div>
@@ -229,55 +248,34 @@ export function EcoWalletDialog({
               size="sm"
               disabled={!canSpend}
               onClick={onRedeemCoins}
-              className="bg-[#16a34a] hover:bg-[#15803d] text-white font-bold pressable"
+              className="rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-semibold px-4 pressable"
             >
-              Redeem 30 for +1 run
+              Redeem {GREEN_COIN_UNLOCK_COST} for +1
             </Button>
           </div>
 
-          <div className="rounded-xl border border-[#dce7d8] bg-white p-3.5 flex items-center gap-3">
-            <div className="w-12 h-12 flex items-center justify-center shrink-0">
-              <SaveTrees3D size={44} />
-            </div>
-            <div>
-              <div className="text-xs font-semibold text-[#15803d]">Trees preserved</div>
-              <div className="font-measure text-xl font-bold text-[#1d352a]">
-                {formatTreesSaved(usage.totalSheetsSaved)}
-              </div>
-              <div className="text-[11px] text-[#526058]">
-                {usage.totalSheetsSaved} misprint sheets avoided
-              </div>
-            </div>
-          </div>
+          {!refill.allowed && (
+            <p className="text-[11px] text-[#52685d] bg-[#f8fafc] border border-[#e2e8f0] rounded-xl px-3 py-2">
+              {refill.reason}
+            </p>
+          )}
 
-          <div className="rounded-xl border border-[#dce7d8] bg-white p-3.5 flex items-center gap-3">
-            <div className="w-12 h-12 flex items-center justify-center shrink-0">
-              <CarbonEmission3D size={44} />
-            </div>
-            <div>
-              <div className="text-xs font-semibold text-[#ea580c]">CO2 avoided</div>
-              <div className="font-measure text-xl font-bold text-[#1d352a]">
-                {usage.totalCo2SavedGrams} g
-              </div>
-              <div className="text-[11px] text-[#526058]">4.6 g CO2 per sheet</div>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-[#dce7d8] bg-white p-3.5 col-span-2 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 flex items-center justify-center shrink-0">
-                <Droplet3D size={34} />
-              </div>
-              <div>
-                <div className="text-sm font-bold text-[#1d352a]">
-                  {usage.totalWaterSavedLiters} L pulp water saved
-                </div>
-                <div className="text-xs text-[#526058]">
-                  Across {usage.totalChecksLifetime} browser-private preflight check(s)
-                </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl border border-[#dce7d8] bg-white p-3.5">
+              <div className="text-xs font-semibold text-[#52685d]">Checks run</div>
+              <div className="font-measure text-2xl font-bold text-[#1d352a] mt-1">
+                {usage.totalChecksLifetime}
               </div>
             </div>
-            <GoldCoin3D size={24} />
+            <div className="rounded-xl border border-[#dce7d8] bg-white p-3.5">
+              <div className="text-xs font-semibold text-[#16a34a] flex items-center gap-1">
+                <FileCheck2 className="size-3.5" />
+                <span>Misprints avoided</span>
+              </div>
+              <div className="font-measure text-2xl font-bold text-[#1d352a] mt-1">
+                {usage.totalSheetsSaved} <span className="text-xs font-sans font-normal text-[#52685d]">sheets</span>
+              </div>
+            </div>
           </div>
         </div>
       </DialogContent>
@@ -317,8 +315,7 @@ export function PricingDialog({
       }
       onSelectTierPreview(plan);
       setCheckoutNotice(
-        data.message ||
-          "Preview subscription activated locally. Add DODO_PAYMENTS_API_KEY in .env to enable live Dodo Payments checkout."
+        data.message || "Preview plan activated locally for this session."
       );
     } catch {
       setCheckoutNotice("Could not reach checkout endpoint. Please try again.");
@@ -329,46 +326,40 @@ export function PricingDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl rounded-2xl p-6 bg-white border border-[#dde3d7] max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-3xl rounded-2xl p-6 bg-white border border-[#dce7d8] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="font-display text-xl font-bold text-[#0f1f18]">
-            Subscriptions & Print Shop Licensing
+          <DialogTitle className="font-display text-xl font-bold text-[#1d352a]">
+            Upgrade Plans
           </DialogTitle>
-          <DialogDescription className="text-xs text-[#4e5d55]">
-            Checkout powered by Dodo Payments. Every tier processes documents 100% locally in your browser.
+          <DialogDescription className="text-xs text-[#52685d]">
+            Every tier keeps your files 100% inside your browser with zero server uploads.
           </DialogDescription>
         </DialogHeader>
 
         {checkoutNotice && (
-          <div className="rounded-lg bg-[#e9f5ec] border border-[#b7dfc3] px-3.5 py-2.5 text-xs text-[#14532d] flex items-center gap-2">
-            <ShieldCheck className="size-4 text-[#15803d] shrink-0" />
+          <div className="rounded-xl bg-[#ecfdf3] border border-[#bbf7d0] px-3.5 py-2.5 text-xs text-[#166534] flex items-center gap-2">
+            <ShieldCheck className="size-4 text-[#16a34a] shrink-0" />
             <span>{checkoutNotice}</span>
           </div>
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
-          <div className="rounded-xl border border-[#dde3d7] bg-[#fbfcf8] p-5 flex flex-col justify-between gap-5">
+          <div className="rounded-xl border border-[#e2e8f0] bg-white p-5 flex flex-col justify-between gap-6">
             <div>
-              <div className="text-xs font-semibold text-[#4e5d55]">Starter</div>
+              <div className="text-xs font-semibold text-[#64748b]">Starter</div>
               <div className="mt-2 flex items-baseline gap-1">
-                <span className="font-display text-3xl font-extrabold text-[#0f1f18]">$0</span>
-                <span className="text-xs text-[#526058]">forever</span>
+                <span className="font-display text-3xl font-extrabold text-[#1d352a]">$0</span>
+                <span className="text-xs text-[#64748b]">forever</span>
               </div>
-              <p className="text-xs text-[#4e5d55] mt-1.5">
-                Everyday home, college, and resume checks.
-              </p>
-              <ul className="mt-4 space-y-2 text-xs text-[#28362e]">
+              <ul className="mt-4 space-y-2 text-xs text-[#334155]">
                 <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#15803d] shrink-0" />
-                  3 daily preflight and Auto-Fix runs
+                  <Check className="size-3.5 text-[#475569] shrink-0" /> 3 daily runs
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#15803d] shrink-0" />
-                  1:1 Card Scale, 3D Desk & Camera view
+                  <Check className="size-3.5 text-[#475569] shrink-0" /> 3D Book, 3D Desk & 1:1 Ruler
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#15803d] shrink-0" />
-                  Unlock more via Green Coins or 5s ad
+                  <Check className="size-3.5 text-[#475569] shrink-0" /> Green Coins & Ad unlocks
                 </li>
               </ul>
             </div>
@@ -376,98 +367,66 @@ export function PricingDialog({
               variant="outline"
               disabled={currentTier === "free"}
               onClick={() => onSelectTierPreview("free")}
-              className="w-full"
+              className="w-full rounded-full"
             >
               {currentTier === "free" ? "Current plan" : "Switch to Starter"}
             </Button>
           </div>
 
-          <div className="rounded-xl border-2 border-[#16a34a] bg-[#f4fbf6] p-5 flex flex-col justify-between gap-5">
+          <div className="rounded-xl border-2 border-[#cbd5e1] bg-white p-5 flex flex-col justify-between gap-6 shadow-sm">
             <div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#15803d]">Student & Creator</span>
-                <span className="text-[10px] font-semibold bg-[#ffedd5] text-[#9a3412] px-2 py-0.5 rounded">
-                  Recommended
-                </span>
-              </div>
+              <div className="text-xs font-bold text-[#1d352a]">Pro</div>
               <div className="mt-2 flex items-baseline gap-1">
-                <span className="font-display text-3xl font-extrabold text-[#0f1f18]">$4.99</span>
-                <span className="text-xs text-[#526058]">/ month</span>
+                <span className="font-display text-3xl font-extrabold text-[#1d352a]">$3.75</span>
+                <span className="text-xs text-[#64748b]">/ mo</span>
               </div>
-              <p className="text-xs text-[#4e5d55] mt-1.5">
-                Built for theses, portfolios, and photo album prints.
-              </p>
-              <ul className="mt-4 space-y-2 text-xs text-[#28362e]">
+              <ul className="mt-4 space-y-2 text-xs text-[#334155]">
                 <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#15803d] shrink-0" />
-                  Unlimited PDF, DOCX & Photo checks
+                  <Check className="size-3.5 text-[#475569] shrink-0" /> Unlimited PDF, DOCX & Photos
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#15803d] shrink-0" />
-                  Spiral, Soft & Thesis Hardbind Auto-Fix
+                  <Check className="size-3.5 text-[#475569] shrink-0" /> 8-Up Passport Sheet export
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#15803d] shrink-0" />
-                  Multi-copy 300 DPI 4×6 passport sheets
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#15803d] shrink-0" />
-                  Ad-free workspace
+                  <Check className="size-3.5 text-[#475569] shrink-0" /> Ad-free studio
                 </li>
               </ul>
             </div>
             <Button
               disabled={loadingPlan === "student" || currentTier === "student"}
               onClick={() => handleCheckout("student")}
-              className="w-full bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold pressable"
+              className="w-full rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-semibold pressable"
             >
-              {currentTier === "student"
-                ? "Active plan"
-                : loadingPlan === "student"
-                  ? "Opening checkout..."
-                  : "Subscribe via Dodo"}
+              {currentTier === "student" ? "Active plan" : "Upgrade to Pro"}
             </Button>
           </div>
 
-          <div className="rounded-xl border border-[#dde3d7] bg-[#fbfcf8] p-5 flex flex-col justify-between gap-5">
+          <div className="rounded-xl border border-[#e2e8f0] bg-white p-5 flex flex-col justify-between gap-6">
             <div>
-              <div className="text-xs font-bold text-[#c2410c]">Print Shop & Lab Pro</div>
+              <div className="text-xs font-bold text-[#1d352a]">Business</div>
               <div className="mt-2 flex items-baseline gap-1">
-                <span className="font-display text-3xl font-extrabold text-[#0f1f18]">$19</span>
-                <span className="text-xs text-[#526058]">/ month</span>
+                <span className="font-display text-3xl font-extrabold text-[#1d352a]">$14.25</span>
+                <span className="text-xs text-[#64748b]">/ mo</span>
               </div>
-              <p className="text-xs text-[#4e5d55] mt-1.5">
-                For copy centers, xerox counters, and photo labs.
-              </p>
-              <ul className="mt-4 space-y-2 text-xs text-[#28362e]">
+              <ul className="mt-4 space-y-2 text-xs text-[#334155]">
                 <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#ea580c] shrink-0" />
-                  Everything in Student & Creator
+                  <Check className="size-3.5 text-[#475569] shrink-0" /> Commercial bleed & crop marks
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#ea580c] shrink-0" />
-                  Commercial 6 mm bleed & trim marks
+                  <Check className="size-3.5 text-[#475569] shrink-0" /> Saved USD/INR/EUR/GBP rates
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#ea580c] shrink-0" />
-                  Duplex mirrored gutter imposition
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check className="size-3.5 text-[#ea580c] shrink-0" />
-                  Counter desk multi-machine profiles
+                  <Check className="size-3.5 text-[#475569] shrink-0" /> Counter mode & invoices
                 </li>
               </ul>
             </div>
             <Button
+              variant="outline"
               disabled={loadingPlan === "printshop" || currentTier === "printshop"}
               onClick={() => handleCheckout("printshop")}
-              className="w-full bg-[#ea580c] hover:bg-[#c2410c] text-white font-semibold pressable"
+              className="w-full rounded-full border-[#cbd5e1] bg-[#f8fafc] hover:bg-[#ea580c] hover:text-white hover:border-[#ea580c] text-[#1d352a] font-semibold pressable"
             >
-              {currentTier === "printshop"
-                ? "Active plan"
-                : loadingPlan === "printshop"
-                  ? "Opening checkout..."
-                  : "Upgrade shop via Dodo"}
+              {currentTier === "printshop" ? "Active plan" : "Upgrade to Business"}
             </Button>
           </div>
         </div>

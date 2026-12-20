@@ -1,18 +1,11 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { mmToPt } from "./print-standards";
 
-/**
- * Generates a realistic 6-page College Project Report PDF in browser memory:
- * - Pages 1–4 & 6 demonstrate classic print traps (US Letter vs A4, left margin too close for binding,
- *   bottom page number inside 12.7 mm inkjet roller clip zone, and micro 6pt footnote)
- * - Page 5 is intentionally BLANK so the page-wise bottom strip & blank-page remover show real action!
- */
 export async function generateSampleCollegeReportPdf(): Promise<File> {
   const pdfDoc = await PDFDocument.create();
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-  // US Letter (215.9 x 279.4 mm) to trigger real A4 size-mismatch detection
   const pageW = mmToPt(215.9);
   const pageH = mmToPt(279.4);
 
@@ -21,7 +14,7 @@ export async function generateSampleCollegeReportPdf(): Promise<File> {
     "CHAPTER 2: STRUCTURAL MATERIALS & TOLERANCE ANALYSIS",
     "CHAPTER 3: LABORATORY TEST BENCH RESULTS",
     "CHAPTER 4: THERMAL STRESS & BOUNDARY VALIDATION",
-    "", // Page 5 intentionally blank!
+    "",
     "CHAPTER 5: CONCLUSION, REFERENCES & SIGN-OFF",
   ];
 
@@ -29,7 +22,6 @@ export async function generateSampleCollegeReportPdf(): Promise<File> {
     const page = pdfDoc.addPage([pageW, pageH]);
 
     if (p === 5) {
-      // Deliberate accidental blank page (common in Word/LaTeX exports)
       continue;
     }
 
@@ -81,7 +73,6 @@ export async function generateSampleCollegeReportPdf(): Promise<File> {
       cursorY -= mmToPt(7);
     }
 
-    // Schematic figure box for Real-Size measurement testing
     page.drawRectangle({
       x: mmToPt(leftOffsetMm + 4),
       y: mmToPt(76),
@@ -119,7 +110,6 @@ export async function generateSampleCollegeReportPdf(): Promise<File> {
       );
     }
 
-    // Pages 1, 2, 4, 6 place page number inside bottom 12 mm roller clip zone!
     const footerYmm = isSafePage ? 19 : 6.2;
     page.drawText(`Page ${p} of 6  |  Department of Engineering`, {
       x: mmToPt(60),
