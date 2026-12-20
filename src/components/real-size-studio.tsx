@@ -8,15 +8,23 @@ import {
   CreditCard as CreditCardIcon,
   Crosshair,
   Maximize2,
+  Minimize2,
   Move3d,
+  RotateCcw,
   Ruler,
   VideoOff,
 } from "lucide-react";
 import { AnalyzedPage } from "@/lib/preflight-engine";
-import { mmToCm, mmToInches, PrintSettings } from "@/lib/print-standards";
+import {
+  formatDimsPair,
+  mmToCm,
+  mmToInches,
+  PrintSettings,
+} from "@/lib/print-standards";
+import { useCanvasZoom } from "@/hooks/use-canvas-zoom";
+import { StudioZoomBar } from "./studio-zoom-bar";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 
 const Desk3DScene = dynamic(
@@ -24,18 +32,21 @@ const Desk3DScene = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-[460px] w-full rounded-xl bg-[#edf4eb] border border-[#cde0ca] flex items-center justify-center font-measure text-xs text-[#15803d]">
-        Loading WebGL 3D PBR Desk...
+      <div className="h-[470px] w-full rounded-xl bg-[#edf4eb] border border-[#cde0ca] flex items-center justify-center font-measure text-xs text-[#15803d]">
+        Loading WebGL 3D Desk...
       </div>
     ),
   }
 );
+
+export type RealSizeMode = "desk" | "ruler" | "camera";
 
 interface RealSizeStudioProps {
   page: AnalyzedPage;
   settings: PrintSettings;
   calibratedPxPerMm: number | null;
   onSaveCalibration: (pxPerMm: number) => void;
+  activeMode?: RealSizeMode;
 }
 
 const CARD_WIDTH_MM = 85.6;
@@ -47,21 +58,36 @@ export function RealSizeStudio({
   settings,
   calibratedPxPerMm,
   onSaveCalibration,
+  activeMode = "desk",
 }: RealSizeStudioProps) {
-  const [subTab, setSubTab] = useState("desk-3d");
+  const [showRuler, setShowRuler] = useState(false);
+  const [showPen, setShowPen] = useState(false);
+  const [showCardRef, setShowCardRef] = useState(false);
+  const [showPhoneRef, setShowPhoneRef] = useState(false);
+  const [showA4Backing, setShowA4Backing] = useState(false);
+  const [resetPropsSignal, setResetPropsSignal] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Real 3D PBR Desk prop toggles
-  const [showPen, setShowPen] = useState(true);
-  const [showCardRef, setShowCardRef] = useState(true);
-  const [showPhoneRef, setShowPhoneRef] = useState(true);
-  const [showA4Backing, setShowA4Backing] = useState(true);
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isFullscreen]);
 
-  // 1:1 Credit Card Screen Calibration
   const [cardWidthPx, setCardWidthPx] = useState<number>(() =>
     Math.round((calibratedPxPerMm ?? DEFAULT_CSS_PX_PER_MM) * CARD_WIDTH_MM)
   );
   const [isCalibrated, setIsCalibrated] = useState<boolean>(Boolean(calibratedPxPerMm));
   const [showCalibrator, setShowCalibrator] = useState<boolean>(!calibratedPxPerMm);
+  const rulerZoom = useCanvasZoom({ min: 0.4, max: 2.6, step: 0.15, initialScale: 1 });
 
   const [measureBox, setMeasureBox] = useState<{
     x0: number;
@@ -72,13 +98,13 @@ export function RealSizeStudio({
   const [isDrawingMeasure, setIsDrawingMeasure] = useState(false);
   const sheetRef = useRef<HTMLDivElement | null>(null);
 
-  // Camera Paper Overlay
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [overlayOpacity, setOverlayOpacity] = useState<number>(74);
   const [overlayScalePct, setOverlayScalePct] = useState<number>(58);
+  const [showCameraA4Guide, setShowCameraA4Guide] = useState<boolean>(true);
 
   const pxPerMm = cardWidthPx / CARD_WIDTH_MM;
   const trueWidthPx = Math.round(page.widthMm * pxPerMm);
@@ -91,6 +117,12 @@ export function RealSizeStudio({
     }
     setCameraActive(false);
   };
+
+  useEffect(() => {
+    if (activeMode !== "camera") {
+      stopCamera();
+    }
+  }, [activeMode]);
 
   useEffect(() => () => stopCamera(), []);
 
@@ -115,153 +147,201 @@ export function RealSizeStudio({
       });
     } catch {
       setCameraError(
-        "Camera permission declined or unavailable. Use WebGL 3D Desk or 1:1 Card Scale instead."
+        "Camera permission declined or unavailable. Use 3D Desk or 1:1 Ruler instead."
       );
     }
   };
 
   const handleMeasureDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
     if (!sheetRef.current) return;
     const rect = sheetRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const x = (e.clientX - rect.left) / rulerZoom.scale;
+    const y = (e.clientY - rect.top) / rulerZoom.scale;
     setIsDrawingMeasure(true);
     setMeasureBox({ x0: x, y0: y, x1: x, y1: y });
   };
 
   const handleMeasureMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDrawingMeasure || !sheetRef.current) return;
+    e.stopPropagation();
     const rect = sheetRef.current.getBoundingClientRect();
-    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-    const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+    const x = Math.max(0, Math.min(trueWidthPx, (e.clientX - rect.left) / rulerZoom.scale));
+    const y = Math.max(0, Math.min(trueHeightPx, (e.clientY - rect.top) / rulerZoom.scale));
     setMeasureBox((prev) => (prev ? { ...prev, x1: x, y1: y } : null));
   };
 
   const measuredWmm = measureBox ? Math.abs(measureBox.x1 - measureBox.x0) / pxPerMm : 0;
   const measuredHmm = measureBox ? Math.abs(measureBox.y1 - measureBox.y0) / pxPerMm : 0;
 
+  const titleMap: Record<RealSizeMode, { title: string; subtitle: string; icon: React.ReactNode }> = {
+    desk: {
+      title: "Interactive 3D Desk Scale",
+      subtitle: "Bring a 30 cm ruler, pen, card, or phone onto the desk and drag them onto your sheet.",
+      icon: <Move3d className="size-4 text-[#ea580c]" />,
+    },
+    ruler: {
+      title: "1:1 Credit-Card Calibrated Ruler",
+      subtitle: "Lock your screen PPI once, zoom freely, and drag the caliper to measure exact printed mm.",
+      icon: <Ruler className="size-4 text-[#16a34a]" />,
+    },
+    camera: {
+      title: "Live Tabletop Camera Overlay",
+      subtitle: "Align your sheet over a real desk or photo frame on any phone or laptop.",
+      icon: <CameraIcon className="size-4 text-[#16a34a]" />,
+    },
+  };
+
+  const headerInfo = titleMap[activeMode];
+  const anyPropOn = showRuler || showPen || showCardRef || showPhoneRef;
+
   return (
-    <div className="sheet-card rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-base font-bold text-[#0f1f18]">
-            WebGL 3D Desk & True Physical Scale
-          </h3>
-          <p className="text-xs text-[#4e5d55]">
-            Compare exact physical print size beside real 3D PBR desk objects or calibrate 1:1 on screen.
-          </p>
+    <div
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-50 bg-white p-4 sm:p-6 flex flex-col gap-4 overflow-y-auto"
+          : "sheet-card rounded-2xl p-4 sm:p-5 flex flex-col gap-4"
+      }
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#e4eee0]">
+        <div className="flex items-start gap-2.5">
+          <div className="mt-0.5">{headerInfo.icon}</div>
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-[#1d352a]">{headerInfo.title}</h3>
+            <p className="text-xs text-[#52685d]">{headerInfo.subtitle}</p>
+          </div>
         </div>
-        <span className="font-measure text-xs text-[#15803d] bg-[#e9f5ec] px-2.5 py-1 rounded-md">
-          {page.widthMm} × {page.heightMm} mm
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-measure text-xs font-semibold text-[#15803d] bg-[#ecfdf3] border border-[#bbf7d0] px-2.5 py-1 rounded-full">
+            {formatDimsPair(page.widthMm, page.heightMm, settings.measurementUnit)}
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            aria-label={isFullscreen ? "Minimize canvas" : "Expand canvas to full screen"}
+            title={isFullscreen ? "Minimize (Esc)" : "Full screen canvas"}
+            className={`h-8 px-2.5 rounded-full border text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              isFullscreen
+                ? "bg-[#ea580c] border-[#ea580c] text-white hover:bg-[#f97316]"
+                : "bg-white border-[#d6e4d3] hover:border-[#ea580c] hover:text-[#ea580c] text-[#52685d]"
+            }`}
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="size-3" />
+                <span>Minimize</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="size-3" />
+                <span>Full screen</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
-      <Tabs
-        value={subTab}
-        onValueChange={(val) => {
-          setSubTab(val);
-          if (val !== "camera") stopCamera();
-        }}
-        className="w-full"
-      >
-        <TabsList className="grid w-full grid-cols-3 bg-[#eceee6] p-1 rounded-xl h-auto gap-1">
-          <TabsTrigger
-            value="desk-3d"
-            className="rounded-lg py-2 px-2 text-xs font-semibold data-active:bg-white data-active:text-[#0f1f18]"
-          >
-            <Move3d className="size-3.5 text-[#ea580c] shrink-0" />
-            <span>3D PBR Desk</span>
-          </TabsTrigger>
-          <TabsTrigger
-            value="true-scale"
-            className="rounded-lg py-2 px-2 text-xs font-semibold data-active:bg-white data-active:text-[#0f1f18]"
-          >
-            <Ruler className="size-3.5 text-[#15803d] shrink-0" />
-            <span>1:1 Caliper</span>
-          </TabsTrigger>
-          <TabsTrigger
-            value="camera"
-            className="rounded-lg py-2 px-2 text-xs font-semibold data-active:bg-white data-active:text-[#0f1f18]"
-          >
-            <CameraIcon className="size-3.5 text-[#15803d] shrink-0" />
-            <span>Camera</span>
-          </TabsTrigger>
-        </TabsList>
+      {activeMode === "desk" && (
+        <div className="space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f7faf5] border border-[#dce7d8] px-3.5 py-2.5 text-xs text-[#3d5448]">
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                <Switch checked={showRuler} onCheckedChange={setShowRuler} size="sm" />
+                <span>30 cm Ruler</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                <Switch checked={showPen} onCheckedChange={setShowPen} size="sm" />
+                <span>Pen (145 mm)</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                <Switch checked={showCardRef} onCheckedChange={setShowCardRef} size="sm" />
+                <span>EMV Card</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                <Switch checked={showPhoneRef} onCheckedChange={setShowPhoneRef} size="sm" />
+                <span>Phone (154 mm)</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
+                <Switch checked={showA4Backing} onCheckedChange={setShowA4Backing} size="sm" />
+                <span>A4 Mat</span>
+              </label>
+            </div>
 
-        {/* MODE 1: REAL WEBGL THREE.JS PBR 3D DESK */}
-        <TabsContent value="desk-3d" className="mt-4 space-y-3.5">
-          <div className="flex flex-wrap items-center gap-4 rounded-xl bg-[#fbfcf8] border border-[#dde3d7] px-3.5 py-2.5 text-xs text-[#3b4a42]">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
-              <Switch checked={showPen} onCheckedChange={setShowPen} size="sm" />
-              <span>3D Pen (145 mm)</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
-              <Switch checked={showCardRef} onCheckedChange={setShowCardRef} size="sm" />
-              <span>3D EMV Card (85.6 mm)</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
-              <Switch checked={showPhoneRef} onCheckedChange={setShowPhoneRef} size="sm" />
-              <span>3D Phone (154 mm)</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium">
-              <Switch checked={showA4Backing} onCheckedChange={setShowA4Backing} size="sm" />
-              <span>A4 Mat</span>
-            </label>
+            {anyPropOn && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => setResetPropsSignal((n) => n + 1)}
+                className="rounded-full gap-1 text-[11px] font-bold"
+              >
+                <RotateCcw className="size-3" />
+                <span>Reset objects</span>
+              </Button>
+            )}
           </div>
 
           <Desk3DScene
             page={page}
             settings={settings}
+            showRuler={showRuler}
             showPen={showPen}
             showCard={showCardRef}
             showPhone={showPhoneRef}
             showA4Outline={showA4Backing}
+            resetPropsSignal={resetPropsSignal}
           />
-        </TabsContent>
+        </div>
+      )}
 
-        {/* MODE 2: 1:1 CREDIT CARD SCREEN CALIBRATION + DRAG CALIPER */}
-        <TabsContent value="true-scale" className="mt-4 space-y-3.5">
-          <div className="rounded-xl border border-[#dde3d7] bg-[#fbfcf8] p-3.5">
+      {activeMode === "ruler" && (
+        <div className="space-y-3.5">
+          <div className="rounded-xl border border-[#dce7d8] bg-[#f7faf5] p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <CreditCardIcon className="size-4 text-[#15803d] shrink-0" />
+                <CreditCardIcon className="size-4 text-[#16a34a] shrink-0" />
                 <div>
-                  <div className="text-xs font-bold text-[#0f1f18] flex flex-wrap items-center gap-2">
+                  <div className="text-xs font-bold text-[#1d352a] flex flex-wrap items-center gap-2">
                     <span>Screen-to-Millimeter Calibration</span>
                     {isCalibrated && (
-                      <span className="inline-flex items-center gap-1 font-measure text-[10px] text-[#15803d] bg-[#dcfce7] px-2 py-0.5 rounded">
+                      <span className="inline-flex items-center gap-1 font-measure text-[10px] text-[#15803d] bg-[#dcfce7] px-2 py-0.5 rounded-full">
                         <CheckCircle2 className="size-3" />
                         {pxPerMm.toFixed(2)} px/mm
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-[#4e5d55]">
+                  <p className="text-[11px] text-[#52685d]">
                     Hold any physical debit or ID card (85.6 × 54.0 mm) against the box and match width.
                   </p>
                 </div>
               </div>
-              <Button variant="outline" size="xs" onClick={() => setShowCalibrator((v) => !v)}>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => setShowCalibrator((v) => !v)}
+                className="rounded-full"
+              >
                 {showCalibrator ? "Hide" : "Recalibrate"}
               </Button>
             </div>
 
             {showCalibrator && (
-              <div className="mt-3.5 pt-3.5 border-t border-[#dde3d7] space-y-3">
-                <div className="flex items-center justify-center py-3 bg-[#f2f4ed] rounded-lg border border-dashed border-[#c4cebe]">
+              <div className="mt-3.5 pt-3.5 border-t border-[#dce7d8] space-y-3">
+                <div className="flex items-center justify-center py-3 bg-white rounded-lg border border-dashed border-[#cde0ca]">
                   <div
                     style={{
                       width: `${cardWidthPx}px`,
                       height: `${Math.round((cardWidthPx / CARD_WIDTH_MM) * CARD_HEIGHT_MM)}px`,
                     }}
-                    className="rounded-lg border-2 border-[#15803d] bg-white p-2.5 flex flex-col justify-between transition-[width,height] duration-75"
+                    className="rounded-lg border-2 border-[#16a34a] bg-[#f7faf5] p-2.5 flex flex-col justify-between transition-[width,height] duration-75"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-measure text-[9px] font-semibold text-[#14532d]">
+                      <span className="font-measure text-[9px] font-semibold text-[#15803d]">
                         ISO ID-1 Card
                       </span>
                       <span className="w-6 h-4 rounded-xs bg-[#ffedd5] border border-[#ea580c]/50" />
                     </div>
-                    <span className="font-measure text-[10px] text-[#0f1f18] text-center font-medium">
+                    <span className="font-measure text-[10px] text-[#1d352a] text-center font-medium">
                       85.60 × 53.98 mm
                     </span>
                   </div>
@@ -280,7 +360,7 @@ export function RealSizeStudio({
                   </div>
                   <Button
                     size="xs"
-                    className="bg-[#16a34a] hover:bg-[#15803d] text-white pressable"
+                    className="rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold px-4 pressable"
                     onClick={() => {
                       onSaveCalibration(pxPerMm);
                       setIsCalibrated(true);
@@ -294,21 +374,20 @@ export function RealSizeStudio({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#fff4eb] border border-[#f5d0b5] px-3 py-2 text-xs text-[#7c2d12]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#fff5eb] border border-[#fdba74] px-3.5 py-2 text-xs text-[#9a3412]">
             <span className="inline-flex items-center gap-1.5">
               <Crosshair className="size-3.5 text-[#ea580c] shrink-0" />
               Drag across any image or heading below to measure its exact printed mm size.
             </span>
             {measureBox && measuredWmm > 2 && (
               <span className="inline-flex items-center gap-2">
-                <strong className="font-measure text-[#0f1f18] bg-white px-2 py-0.5 rounded border border-[#f5d0b5]">
-                  {measuredWmm.toFixed(1)} × {measuredHmm.toFixed(1)} mm ({mmToCm(measuredWmm)} ×{" "}
-                  {mmToCm(measuredHmm)} cm)
+                <strong className="font-measure text-[#1d352a] bg-white px-2.5 py-0.5 rounded-full border border-[#fdba74]">
+                  {formatDimsPair(measuredWmm, measuredHmm, settings.measurementUnit)}
                 </strong>
                 <button
                   type="button"
                   onClick={() => setMeasureBox(null)}
-                  className="underline text-[11px] font-semibold cursor-pointer"
+                  className="underline text-[11px] font-bold cursor-pointer"
                 >
                   Clear
                 </button>
@@ -316,182 +395,329 @@ export function RealSizeStudio({
             )}
           </div>
 
-          <div className="relative rounded-xl border border-[#d2dacb] drafting-mat overflow-auto max-h-[480px] p-5">
-            <div className="inline-block relative pt-6 pl-6">
+          <div className="rounded-xl border border-[#d2dacb] overflow-hidden">
+            <div
+              ref={rulerZoom.containerRef}
+              className="relative drafting-mat overflow-auto h-[490px] p-5 flex items-start justify-center"
+            >
               <div
-                style={{ width: `${trueWidthPx}px` }}
-                className="absolute top-0 left-6 h-5 bg-white border border-[#cdd5c7] flex items-end overflow-hidden select-none"
+                style={{
+                  transform: `scale(${rulerZoom.scale})`,
+                  transformOrigin: "top center",
+                  transition: "transform 140ms cubic-bezier(0.22, 1, 0.36, 1)",
+                }}
+                className="inline-block relative pt-6 pl-6"
               >
-                {Array.from({ length: Math.ceil(page.widthMm / 10) }).map((_, cm) => (
-                  <div
-                    key={cm}
-                    style={{ width: `${10 * pxPerMm}px` }}
-                    className="h-full border-l border-[#99a696] shrink-0 relative"
-                  >
-                    <span className="absolute top-0.5 left-1 font-measure text-[8px] text-[#4e5d55]">
-                      {cm}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <div
-                style={{ height: `${trueHeightPx}px` }}
-                className="absolute top-6 left-0 w-5 bg-white border border-[#cdd5c7] flex flex-col overflow-hidden select-none"
-              >
-                {Array.from({ length: Math.ceil(page.heightMm / 10) }).map((_, cm) => (
-                  <div
-                    key={cm}
-                    style={{ height: `${10 * pxPerMm}px` }}
-                    className="w-full border-t border-[#99a696] shrink-0 relative"
-                  >
-                    <span className="absolute top-0.5 left-0.5 font-measure text-[8px] text-[#4e5d55]">
-                      {cm}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div
-                ref={sheetRef}
-                onPointerDown={handleMeasureDown}
-                onPointerMove={handleMeasureMove}
-                onPointerUp={() => setIsDrawingMeasure(false)}
-                style={{ width: `${trueWidthPx}px`, height: `${trueHeightPx}px` }}
-                className="relative bg-white sheet-elevated cursor-crosshair select-none touch-none"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={page.previewDataUrl}
-                  alt="1:1 physical print preview"
-                  draggable={false}
-                  className="w-full h-full object-contain pointer-events-none"
-                />
-                {measureBox && (
-                  <div
-                    style={{
-                      left: `${Math.min(measureBox.x0, measureBox.x1)}px`,
-                      top: `${Math.min(measureBox.y0, measureBox.y1)}px`,
-                      width: `${Math.abs(measureBox.x1 - measureBox.x0)}px`,
-                      height: `${Math.abs(measureBox.y1 - measureBox.y0)}px`,
-                    }}
-                    className="absolute border-2 border-[#ea580c] bg-[#ea580c]/15 pointer-events-none flex items-center justify-center"
-                  >
-                    {measuredWmm > 8 && (
-                      <span className="rounded bg-[#0f1f18] text-white px-2 py-0.5 font-measure text-[10px] font-semibold whitespace-nowrap">
-                        {measuredWmm.toFixed(0)} × {measuredHmm.toFixed(0)} mm
+                <div
+                  style={{ width: `${trueWidthPx}px` }}
+                  className="absolute top-0 left-6 h-5 bg-white border border-[#cdd5c7] flex items-end overflow-hidden select-none"
+                >
+                  {Array.from({ length: Math.ceil(page.widthMm / 10) }).map((_, cm) => (
+                    <div
+                      key={cm}
+                      style={{ width: `${10 * pxPerMm}px` }}
+                      className="h-full border-l border-[#99a696] shrink-0 relative"
+                    >
+                      <span className="absolute top-0.5 left-1 font-measure text-[8px] text-[#52685d]">
+                        {cm}
                       </span>
-                    )}
-                  </div>
-                )}
+                    </div>
+                  ))}
+                </div>
+                <div
+                  style={{ height: `${trueHeightPx}px` }}
+                  className="absolute top-6 left-0 w-5 bg-white border border-[#cdd5c7] flex flex-col overflow-hidden select-none"
+                >
+                  {Array.from({ length: Math.ceil(page.heightMm / 10) }).map((_, cm) => (
+                    <div
+                      key={cm}
+                      style={{ height: `${10 * pxPerMm}px` }}
+                      className="w-full border-t border-[#99a696] shrink-0 relative"
+                    >
+                      <span className="absolute top-0.5 left-0.5 font-measure text-[8px] text-[#52685d]">
+                        {cm}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div
+                  ref={sheetRef}
+                  data-no-pan="true"
+                  onPointerDown={handleMeasureDown}
+                  onPointerMove={handleMeasureMove}
+                  onPointerUp={() => setIsDrawingMeasure(false)}
+                  style={{ width: `${trueWidthPx}px`, height: `${trueHeightPx}px` }}
+                  className="relative bg-white sheet-elevated cursor-crosshair select-none touch-none"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={page.previewDataUrl}
+                    alt="1:1 physical print preview"
+                    draggable={false}
+                    className="w-full h-full object-contain pointer-events-none"
+                  />
+                  {measureBox && (
+                    <div
+                      style={{
+                        left: `${Math.min(measureBox.x0, measureBox.x1)}px`,
+                        top: `${Math.min(measureBox.y0, measureBox.y1)}px`,
+                        width: `${Math.abs(measureBox.x1 - measureBox.x0)}px`,
+                        height: `${Math.abs(measureBox.y1 - measureBox.y0)}px`,
+                      }}
+                      className="absolute border-2 border-[#ea580c] bg-[#ea580c]/15 pointer-events-none flex items-center justify-center"
+                    >
+                      {measuredWmm > 8 && (
+                        <span className="rounded-full bg-white border border-[#fdba74] text-[#9a3412] px-2.5 py-0.5 font-measure text-[10px] font-bold whitespace-nowrap shadow-xs">
+                          {formatDimsPair(measuredWmm, measuredHmm, settings.measurementUnit)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
+
+            <StudioZoomBar
+              percent={rulerZoom.percent}
+              onZoomOut={rulerZoom.zoomOut}
+              onZoomIn={rulerZoom.zoomIn}
+              onReset={rulerZoom.resetZoom}
+              hint="Scroll to zoom · Caliper stays exact in mm at any zoom"
+              isFullscreen={isFullscreen}
+              onToggleFullscreen={() => setIsFullscreen((v) => !v)}
+              extraAction={
+                <button
+                  type="button"
+                  onClick={() => rulerZoom.setScaleDirect(1)}
+                  className={`h-8 px-2.5 rounded-full border text-[11px] font-bold transition-colors cursor-pointer ${
+                    rulerZoom.percent === 100
+                      ? "bg-[#ecfdf3] border-[#86efac] text-[#15803d]"
+                      : "bg-white border-[#d6e4d3] text-[#52685d] hover:border-[#16a34a]"
+                  }`}
+                >
+                  1:1 True
+                </button>
+              }
+            />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between text-[11px] text-[#526058]">
+          <div className="flex flex-wrap items-center justify-between text-[11px] text-[#52685d]">
             <span className="font-measure">
-              Physical output: {page.widthMm} × {page.heightMm} mm ({mmToInches(page.widthMm)} ×{" "}
+              Physical output: {formatDimsPair(page.widthMm, page.heightMm, settings.measurementUnit)}{" "}
+              ({mmToCm(page.widthMm)} × {mmToCm(page.heightMm)} cm · {mmToInches(page.widthMm)} ×{" "}
               {mmToInches(page.heightMm)} in)
             </span>
           </div>
-        </TabsContent>
+        </div>
+      )}
 
-        {/* MODE 3: LIVE CAMERA PAPER OVERLAY (Bright Light Studio Empty State) */}
-        <TabsContent value="camera" className="mt-4 space-y-3.5">
-          <div className="rounded-xl border border-[#cde0ca] bg-gradient-to-br from-[#ecfdf3] via-white to-[#fff5eb] overflow-hidden relative min-h-[360px] flex flex-col items-center justify-center">
-            {cameraActive ? (
-              <>
-                <video
-                  ref={videoRef}
-                  playsInline
-                  muted
-                  autoPlay
-                  className="w-full h-[400px] object-cover"
-                />
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <div
-                    style={{
-                      width: `${overlayScalePct}%`,
-                      aspectRatio: `${page.widthMm / page.heightMm}`,
-                      opacity: overlayOpacity / 100,
-                    }}
-                    className="relative bg-white border-2 border-[#16a34a] overflow-hidden"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={page.previewDataUrl}
-                      alt="Camera scale overlay"
-                      className="w-full h-full object-contain"
-                    />
+      {activeMode === "camera" && (() => {
+        const isPageLandscape = page.widthMm > page.heightMm;
+        const a4RefW = isPageLandscape ? 297 : 210;
+        const a4RefH = isPageLandscape ? 210 : 297;
+        const docExceedsA4 = page.widthMm > a4RefW + 2 || page.heightMm > a4RefH + 2;
+        const outerAspect = showCameraA4Guide && !docExceedsA4
+          ? a4RefW / a4RefH
+          : page.widthMm / page.heightMm;
+        const innerWidthPct = showCameraA4Guide && !docExceedsA4
+          ? Math.min(100, (page.widthMm / a4RefW) * 100)
+          : 100;
+        const innerHeightPct = showCameraA4Guide && !docExceedsA4
+          ? Math.min(100, (page.heightMm / a4RefH) * 100)
+          : 100;
+
+        return (
+          <div className={isFullscreen ? "flex-1 flex flex-col gap-3 min-h-0" : "space-y-3.5"}>
+            <div
+              className={`rounded-xl border border-[#cde0ca] bg-gradient-to-br from-[#ecfdf3] via-white to-[#fff5eb] overflow-hidden relative flex flex-col items-center justify-center ${
+                isFullscreen ? "flex-1 min-h-[62vh]" : "min-h-[440px]"
+              }`}
+            >
+              {cameraActive ? (
+                <>
+                  <video
+                    ref={videoRef}
+                    playsInline
+                    muted
+                    autoPlay
+                    className={`w-full object-cover ${
+                      isFullscreen ? "h-full min-h-[62vh]" : "h-[460px]"
+                    }`}
+                  />
+
+                  <div className="absolute top-3 left-3 z-20 rounded-full bg-white/90 backdrop-blur-sm border border-[#cde0ca] px-3 py-1 text-[11px] font-semibold text-[#1d352a] shadow-xs">
+                    {showCameraA4Guide && !docExceedsA4
+                      ? `Place a real A4 sheet under camera & match the green corners (${formatDimsPair(page.widthMm, page.heightMm, settings.measurementUnit)})`
+                      : `Match the green frame to a real sheet (${formatDimsPair(page.widthMm, page.heightMm, settings.measurementUnit)})`}
+                  </div>
+
+                  <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsFullscreen((v) => !v)}
+                      aria-label={isFullscreen ? "Minimize camera" : "Expand camera to full screen"}
+                      title={isFullscreen ? "Minimize (Esc)" : "Full screen camera"}
+                      className={`h-8 px-3 rounded-full border text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer ${
+                        isFullscreen
+                          ? "bg-[#ea580c] border-[#ea580c] text-white hover:bg-[#f97316]"
+                          : "bg-white/95 border-[#cde0ca] text-[#1d352a] hover:border-[#ea580c] hover:text-[#ea580c]"
+                      }`}
+                    >
+                      {isFullscreen ? (
+                        <>
+                          <Minimize2 className="size-3.5" />
+                          <span>Minimize</span>
+                        </>
+                      ) : (
+                        <>
+                          <Maximize2 className="size-3.5" />
+                          <span>Full screen</span>
+                        </>
+                      )}
+                    </button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={stopCamera}
+                      className="h-8 rounded-full gap-1.5 px-3 text-xs font-bold shadow-sm"
+                    >
+                      <VideoOff className="size-3.5" />
+                      <span>Stop</span>
+                    </Button>
+                  </div>
+
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none p-4">
+                    <div
+                      style={{
+                        width: `${overlayScalePct}%`,
+                        maxHeight: "88%",
+                        aspectRatio: `${outerAspect}`,
+                      }}
+                      className={`relative flex items-center justify-center ${
+                        showCameraA4Guide && !docExceedsA4
+                          ? "border-2 border-dashed border-[#16a34a] bg-[#16a34a]/5"
+                          : ""
+                      }`}
+                    >
+                      {showCameraA4Guide && !docExceedsA4 && (
+                        <>
+                          <span className="absolute -top-0.5 -left-0.5 w-4 h-4 border-t-[3px] border-l-[3px] border-[#16a34a]" />
+                          <span className="absolute -top-0.5 -right-0.5 w-4 h-4 border-t-[3px] border-r-[3px] border-[#16a34a]" />
+                          <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 border-b-[3px] border-l-[3px] border-[#16a34a]" />
+                          <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 border-b-[3px] border-r-[3px] border-[#16a34a]" />
+                          <span className="absolute -top-6 left-1/2 -translate-x-1/2 rounded-full bg-[#15803d] text-white px-2 py-0.5 font-measure text-[10px] font-bold whitespace-nowrap shadow-xs">
+                            Real A4 Sheet ({a4RefW} × {a4RefH} mm)
+                          </span>
+                        </>
+                      )}
+
+                      <div
+                        style={{
+                          width: `${innerWidthPct}%`,
+                          height: `${innerHeightPct}%`,
+                          opacity: overlayOpacity / 100,
+                        }}
+                        className="relative bg-white border-2 border-[#ea580c] overflow-hidden shadow-md"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={page.previewDataUrl}
+                          alt="Camera scale overlay"
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="p-8 text-center max-w-md space-y-3.5">
+                  <div className="mx-auto size-12 rounded-2xl bg-white border border-[#cde5d0] shadow-xs flex items-center justify-center text-[#16a34a]">
+                    <CameraIcon className="size-6" />
+                  </div>
+                  <h4 className="font-display text-[#1d352a] font-bold text-base">
+                    Universal Camera Paper Overlay
+                  </h4>
+                  <p className="text-xs text-[#52685d] leading-relaxed">
+                    Place a real blank A4 sheet on your desk, match the green A4 corner guide in full screen, and see the exact physical print size in real time.
+                  </p>
+                  {cameraError && (
+                    <p className="text-xs text-[#9a3412] bg-[#fff5eb] border border-[#fdba74] rounded-xl p-2.5">
+                      {cameraError}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                    <Button
+                      onClick={() => {
+                        setIsFullscreen(true);
+                        void startCamera();
+                      }}
+                      className="rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold px-6 gap-2 shadow-sm pressable"
+                    >
+                      <Maximize2 className="size-4" />
+                      <span>Launch full-screen camera</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void startCamera()}
+                      className="rounded-full border-[#cde0ca] bg-white hover:bg-[#ecfdf3] text-[#15803d] font-bold px-4 gap-1.5"
+                    >
+                      <CameraIcon className="size-3.5" />
+                      <span>Inline view</span>
+                    </Button>
                   </div>
                 </div>
-                <div className="absolute top-3 right-3">
-                  <Button size="sm" variant="destructive" onClick={stopCamera} className="gap-1.5">
-                    <VideoOff className="size-3.5" />
-                    Stop camera
-                  </Button>
+              )}
+            </div>
+
+            {cameraActive && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center bg-[#f7faf5] rounded-xl p-3.5 border border-[#dce7d8] shrink-0">
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs font-medium text-[#3d5448]">
+                    <span>Match A4 sheet scale</span>
+                    <span className="font-measure text-[#1d352a]">{overlayScalePct}%</span>
+                  </div>
+                  <Slider
+                    aria-label="Camera overlay scale"
+                    min={20}
+                    max={94}
+                    step={1}
+                    value={[overlayScalePct]}
+                    onValueChange={(v) => setOverlayScalePct(Array.isArray(v) ? v[0] : v)}
+                  />
                 </div>
-              </>
-            ) : (
-              <div className="p-8 text-center max-w-md space-y-3">
-                <div className="mx-auto size-12 rounded-xl bg-white border border-[#cde5d0] shadow-xs flex items-center justify-center text-[#16a34a]">
-                  <CameraIcon className="size-6" />
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs font-medium text-[#3d5448]">
+                    <span>Overlay opacity</span>
+                    <span className="font-measure text-[#1d352a]">{overlayOpacity}%</span>
+                  </div>
+                  <Slider
+                    aria-label="Camera overlay opacity"
+                    min={20}
+                    max={100}
+                    step={1}
+                    value={[overlayOpacity]}
+                    onValueChange={(v) => setOverlayOpacity(Array.isArray(v) ? v[0] : v)}
+                  />
                 </div>
-                <h4 className="font-display text-[#1d352a] font-bold text-base">
-                  Universal Camera Paper Overlay
-                </h4>
-                <p className="text-xs text-[#52685d] leading-relaxed">
-                  Align the green frame over a real blank sheet or photo frame on your table across iOS Safari, Android Chrome, and Desktop.
-                </p>
-                {cameraError && (
-                  <p className="text-xs text-[#9a3412] bg-[#fff4eb] border border-[#fdba74] rounded-lg p-2.5">
-                    {cameraError}
-                  </p>
-                )}
-                <Button
-                  onClick={startCamera}
-                  className="bg-[#16a34a] hover:bg-[#15803d] text-white font-bold gap-2 pressable"
-                >
-                  <Maximize2 className="size-4" />
-                  Launch camera overlay
-                </Button>
+                <div className="flex items-center justify-between sm:justify-end gap-3">
+                  {!docExceedsA4 && (
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1d352a] cursor-pointer">
+                      <Switch
+                        size="sm"
+                        checked={showCameraA4Guide}
+                        onCheckedChange={setShowCameraA4Guide}
+                      />
+                      <span>A4 corner guide</span>
+                    </label>
+                  )}
+                </div>
               </div>
             )}
           </div>
-
-          {cameraActive && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#fbfcf8] rounded-xl p-3.5 border border-[#dde3d7]">
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs font-medium text-[#3b4a42]">
-                  <span>Sheet scale</span>
-                  <span className="font-measure text-[#0f1f18]">{overlayScalePct}%</span>
-                </div>
-                <Slider
-                  aria-label="Camera overlay scale"
-                  min={25}
-                  max={92}
-                  step={1}
-                  value={[overlayScalePct]}
-                  onValueChange={(v) => setOverlayScalePct(Array.isArray(v) ? v[0] : v)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs font-medium text-[#3b4a42]">
-                  <span>Opacity</span>
-                  <span className="font-measure text-[#0f1f18]">{overlayOpacity}%</span>
-                </div>
-                <Slider
-                  aria-label="Camera overlay opacity"
-                  min={25}
-                  max={100}
-                  step={1}
-                  value={[overlayOpacity]}
-                  onValueChange={(v) => setOverlayOpacity(Array.isArray(v) ? v[0] : v)}
-                />
-              </div>
-            </div>
-          )}
-        </TabsContent>
-      </Tabs>
+        );
+      })()}
     </div>
   );
 }
