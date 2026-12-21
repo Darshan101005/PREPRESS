@@ -1,6 +1,8 @@
 "use client";
 
-export type PlanTier = "free" | "student" | "printshop";
+import { GREEN_COIN_REDEEM_COST, normalizePlanTier, PlanTier, PricingCurrency } from "./plans";
+
+export type { PlanTier, PricingCurrency };
 
 export interface UsageState {
   dateKey: string;
@@ -14,17 +16,19 @@ export interface UsageState {
   planTier: PlanTier;
   calibratedPxPerMm: number | null;
   userEmail: string | null;
+  userName: string | null;
+  period: "day" | "month";
+  adsEnabled: boolean;
+  coinsPerCheck: number;
+  serverRemaining: number;
+  countryCode: string | null;
+  pricingCurrency: PricingCurrency;
 }
 
-const STORAGE_KEY = "prepress_workspace_state_v2";
-export const GREEN_COIN_UNLOCK_COST = 15;
+const CALIBRATION_KEY = "prepress_calibration_px_mm";
+export const GREEN_COIN_UNLOCK_COST = GREEN_COIN_REDEEM_COST;
 export const GREEN_COINS_PER_CHECK = 3;
 export const DAILY_FREE_LIMIT = 3;
-
-function getTodayKey(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
 
 export function getDefaultUsageState(): UsageState {
   return {
@@ -39,63 +43,37 @@ export function getDefaultUsageState(): UsageState {
     planTier: "free",
     calibratedPxPerMm: null,
     userEmail: null,
+    userName: null,
+    period: "day",
+    adsEnabled: true,
+    coinsPerCheck: 3,
+    serverRemaining: DAILY_FREE_LIMIT,
+    countryCode: null,
+    pricingCurrency: "USD",
   };
 }
 
-function normalizeUsageCredits(state: UsageState): UsageState {
-  const limit = state.dailyFreeLimit || DAILY_FREE_LIMIT;
-  const clampedUsed = Math.max(0, Math.min(limit, state.dailyChecksUsed));
-  const freeLeft = Math.max(0, limit - clampedUsed);
-  const maxBonus = Math.max(0, limit - freeLeft);
-  const clampedBonus = Math.max(0, Math.min(maxBonus, state.bonusCredits));
-  const remaining = freeLeft + clampedBonus;
-  const refillUnlocked =
-    remaining === 0 ? true : remaining >= limit ? false : Boolean(state.refillUnlocked);
-  return {
-    ...state,
-    dailyFreeLimit: limit,
-    dailyChecksUsed: clampedUsed,
-    bonusCredits: clampedBonus,
-    refillUnlocked,
-  };
-}
-
-export function loadUsageState(): UsageState {
-  if (typeof window === "undefined") return getDefaultUsageState();
-  const today = getTodayKey();
+export function loadCalibrationPxPerMm(): number | null {
+  if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Partial<UsageState>) : {};
-    const merged: UsageState = {
-      ...getDefaultUsageState(),
-      ...parsed,
-    };
-    if (merged.dateKey !== today) {
-      merged.dateKey = today;
-      merged.dailyChecksUsed = 0;
-      merged.bonusCredits = 0;
-      merged.refillUnlocked = false;
-    }
-
-    return normalizeUsageCredits(merged);
+    const raw = window.localStorage.getItem(CALIBRATION_KEY);
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 1 && n < 20 ? n : null;
   } catch {
-    return { ...getDefaultUsageState(), dateKey: today };
+    return null;
   }
 }
 
-export function saveUsageState(state: UsageState): void {
+export function saveCalibrationPxPerMm(pxPerMm: number): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-  }
+    window.localStorage.setItem(CALIBRATION_KEY, String(pxPerMm));
+  } catch {}
 }
 
 export function getRemainingChecks(state: UsageState): number {
-  if (state.planTier !== "free") return 9999;
-  const limit = state.dailyFreeLimit || DAILY_FREE_LIMIT;
-  const freeLeft = Math.max(0, limit - state.dailyChecksUsed);
-  return Math.min(limit, freeLeft + Math.max(0, state.bonusCredits));
+  return Math.max(0, state.serverRemaining);
 }
 
 export function canRefillCredits(state: UsageState): {
@@ -105,83 +83,53 @@ export function canRefillCredits(state: UsageState): {
   limit: number;
 } {
   const limit = state.dailyFreeLimit || DAILY_FREE_LIMIT;
-  if (state.planTier !== "free") {
-    return {
-      allowed: false,
-      reason: "Your active plan already includes unlimited runs.",
-      remaining: 9999,
-      limit,
-    };
-  }
-  const remaining = getRemainingChecks(state);
+  const remaining = Math.max(0, state.serverRemaining);
   if (remaining >= limit) {
     return {
       allowed: false,
-      reason: `Credits are full (${limit}/${limit}). Use all ${limit} runs to unlock refill again.`,
+      reason: `Your check balance is currently full (${remaining} available). Redeem coins once your balance drops below ${limit}.`,
       remaining,
       limit,
     };
   }
-  if (remaining === 0 || state.refillUnlocked) {
-    return { allowed: true, reason: "", remaining, limit };
-  }
-  return {
-    allowed: false,
-    reason: `Use your remaining ${remaining}/${limit} run${remaining === 1 ? "" : "s"} first — refill unlocks at 0/${limit}.`,
-    remaining,
-    limit,
-  };
+  return { allowed: true, reason: "", remaining, limit };
 }
 
-export function consumeCheckAndReward(
-  state: UsageState,
-  reward: { sheetsAtRisk: number; greenCoinsReward: number }
+export function applyServerQuotaToUsage(
+  prev: UsageState,
+  server: {
+    planTier: string;
+    period: "day" | "month";
+    limit: number;
+    used: number;
+    bonusRuns: number;
+    remaining: number;
+    greenCoins: number;
+    coinsPerCheck: number;
+    adsEnabled: boolean;
+    dayKey: string;
+    email: string | null;
+    name: string | null;
+    countryCode?: string | null;
+    pricingCurrency?: PricingCurrency;
+  }
 ): UsageState {
-  const next = normalizeUsageCredits({ ...state, dateKey: getTodayKey() });
-  if (next.planTier === "free") {
-    if (next.dailyChecksUsed < next.dailyFreeLimit) {
-      next.dailyChecksUsed += 1;
-    } else if (next.bonusCredits > 0) {
-      next.bonusCredits -= 1;
-    }
-    const remainingAfter = getRemainingChecks(next);
-    next.refillUnlocked = remainingAfter === 0;
-  }
-  next.totalChecksLifetime += 1;
-  next.greenCoins += GREEN_COINS_PER_CHECK;
-  next.totalSheetsSaved += reward.sheetsAtRisk;
-  saveUsageState(next);
-  return next;
-}
-
-export function spendGreenCoinsForCredit(state: UsageState): UsageState | null {
-  const refill = canRefillCredits(state);
-  if (!refill.allowed) return null;
-  if (state.greenCoins < GREEN_COIN_UNLOCK_COST) return null;
-
-  const next = normalizeUsageCredits({
-    ...state,
-    greenCoins: state.greenCoins - GREEN_COIN_UNLOCK_COST,
-    bonusCredits: state.bonusCredits + 1,
-    refillUnlocked: true,
-  });
-  const remainingAfter = getRemainingChecks(next);
-  next.refillUnlocked = remainingAfter < next.dailyFreeLimit;
-  saveUsageState(next);
-  return next;
-}
-
-export function grantAdRewardCredit(state: UsageState): UsageState | null {
-  const refill = canRefillCredits(state);
-  if (!refill.allowed) return null;
-
-  const next = normalizeUsageCredits({
-    ...state,
-    bonusCredits: state.bonusCredits + 1,
-    refillUnlocked: true,
-  });
-  const remainingAfter = getRemainingChecks(next);
-  next.refillUnlocked = remainingAfter < next.dailyFreeLimit;
-  saveUsageState(next);
-  return next;
+  return {
+    ...prev,
+    dateKey: server.dayKey,
+    planTier: normalizePlanTier(server.planTier),
+    period: server.period,
+    dailyFreeLimit: server.limit,
+    dailyChecksUsed: server.used,
+    bonusCredits: server.bonusRuns,
+    serverRemaining: server.remaining,
+    greenCoins: server.greenCoins,
+    coinsPerCheck: server.coinsPerCheck,
+    adsEnabled: server.adsEnabled,
+    userEmail: server.email,
+    userName: server.name,
+    countryCode: server.countryCode ?? prev.countryCode,
+    pricingCurrency: server.pricingCurrency ?? prev.pricingCurrency,
+    refillUnlocked: server.remaining < server.limit,
+  };
 }
