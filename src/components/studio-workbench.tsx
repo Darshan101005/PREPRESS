@@ -60,6 +60,7 @@ import {
 import { StudioViewTab, usePrepress } from "@/context/prepress-context";
 import { SiteFooter, SiteHeader } from "./site-shell";
 import { LiquidUploadZone } from "./liquid-upload-zone";
+import { GlobalDropCatcher } from "./global-drop-catcher";
 import { PageInspector } from "./page-inspector";
 import { BoundBook3D } from "./bound-book-3d";
 import { RealSizeStudio } from "./real-size-studio";
@@ -118,8 +119,6 @@ export function StudioWorkbench() {
 
   const [activePageIdx, setActivePageIdx] = useState(0);
   const [leftOpen, setLeftOpen] = useState(true);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const photoOnlyInputRef = useRef<HTMLInputElement | null>(null);
 
   const isPhotoMode = settings.mode === "photo";
   const isPassportSize = settings.paperSizeId.startsWith("photo-passport");
@@ -194,8 +193,8 @@ export function StudioWorkbench() {
       return PRINTER_PROFILES.filter(
         (pr) =>
           pr.id === "universal-safe" ||
-          pr.id === "commercial-printshop" ||
-          pr.id === "commercial-press" ||
+          pr.id === "college-copier" ||
+          pr.id === "commercial-offset" ||
           pr.id === "custom"
       );
     }
@@ -280,43 +279,19 @@ export function StudioWorkbench() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f7faf5] text-[#1d352a]">
-      <input
-        id="studio-file-upload"
-        name="studio-file"
-        ref={fileInputRef}
-        type="file"
-        accept={
+      <GlobalDropCatcher
+        onDropFile={(f) => {
+          setActivePageIdx(0);
+          void handleFileIncoming(f, false);
+        }}
+        title={isPhotoMode ? "Drop your photo to inspect in Photo Lab" : "Drop your file to inspect in Studio"}
+        subtitle={
           isPhotoMode
-            ? ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-            : ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            ? "Supports JPG, PNG, and WebP photos (or drop any PDF / Word .docx)"
+            : "Supports PDF, Word (.docx), and Photos (JPG, PNG, WebP)"
         }
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) {
-            setActivePageIdx(0);
-            void handleFileIncoming(f, false);
-          }
-          e.target.value = "";
-        }}
+        disabled={isAnalyzing}
       />
-      <input
-        id="studio-photo-upload"
-        name="studio-photo"
-        ref={photoOnlyInputRef}
-        type="file"
-        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) {
-            setActivePageIdx(0);
-            void handleFileIncoming(f, false);
-          }
-          e.target.value = "";
-        }}
-      />
-
       <SiteHeader />
 
       <main className="flex-1 max-w-[1540px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
@@ -394,15 +369,32 @@ export function StudioWorkbench() {
                 </button>
               </div>
 
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => fileInputRef.current?.click()}
-                className="rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold px-4 gap-1.5 shadow-xs pressable"
+              <label
+                htmlFor="studio-replace-file"
+                className="inline-flex items-center justify-center h-8 rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold text-xs px-4 gap-1.5 shadow-xs pressable cursor-pointer transition-colors"
               >
+                <input
+                  id="studio-replace-file"
+                  name="studio-file"
+                  type="file"
+                  accept={
+                    isPhotoMode
+                      ? ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                      : ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  }
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      setActivePageIdx(0);
+                      void handleFileIncoming(f, false);
+                    }
+                    e.target.value = "";
+                  }}
+                />
                 <Upload className="size-3.5" />
                 <span>Replace file</span>
-              </Button>
+              </label>
 
               <Button
                 type="button"
@@ -457,7 +449,6 @@ export function StudioWorkbench() {
             <LiquidUploadZone
               mode={settings.mode}
               onModeChange={(m) => switchStudioMode(m)}
-              onChooseClick={() => fileInputRef.current?.click()}
               onDropFile={(f) => void handleFileIncoming(f, false)}
               onSampleReport={() => void loadSampleReport(false, "simulator")}
               onSamplePhoto={() => void loadSamplePhoto(false, "simulator")}
@@ -485,15 +476,28 @@ export function StudioWorkbench() {
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-              <Button
-                type="button"
-                size="lg"
-                onClick={() => photoOnlyInputRef.current?.click()}
-                className="rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold px-6 gap-2 pressable"
+              <label
+                htmlFor="studio-mismatch-photo"
+                className="inline-flex items-center justify-center h-10 rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold text-sm px-6 gap-2 pressable cursor-pointer"
               >
+                <input
+                  id="studio-mismatch-photo"
+                  name="studio-photo"
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      setActivePageIdx(0);
+                      void handleFileIncoming(f, false);
+                    }
+                    e.target.value = "";
+                  }}
+                />
                 <Upload className="size-4" />
                 <span>Upload a Photo (JPG / PNG)</span>
-              </Button>
+              </label>
               <Button
                 type="button"
                 size="lg"
@@ -639,13 +643,18 @@ export function StudioWorkbench() {
                     <div className="text-[10px] font-semibold uppercase tracking-wide text-[#52685d]">
                       Pages
                     </div>
-                    <div className="font-measure text-lg font-bold text-[#1d352a]">
-                      {economics.effectivePages}
+                    <div className="font-measure text-lg font-bold text-[#1d352a] leading-tight">
+                      {report.totalPages}
                       <span className="text-xs font-normal text-[#52685d]">
                         {" "}
                         ×{settings.copies}
                       </span>
                     </div>
+                    {(report.blankPages.length > 0 || deletedPages.length > 0) && (
+                      <div className="font-measure text-[10px] text-[#52685d] mt-0.5 truncate">
+                        {economics.effectivePages} print · {report.blankPages.length} blank
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1823,7 +1832,8 @@ export function StudioWorkbench() {
                 {activeTab === "book" && !isPhotoMode && !validation.book3dDisabledReason && (
                   <BoundBook3D
                     pages={report.pages}
-                    totalPages={economics.effectivePages}
+                    totalPages={report.totalPages}
+                    spineMm={economics.spineMm}
                     settings={settings}
                     activePageIdx={safeIdx}
                     onChangePageIdx={setActivePageIdx}
@@ -2031,15 +2041,137 @@ export function StudioWorkbench() {
                   </div>
                 )}
 
-                <div className="rounded-2xl bg-white border border-[#dce7d8] p-4 sm:p-5 space-y-3 shadow-2xs">
+                <div className="rounded-2xl bg-white border border-[#dce7d8] p-4 sm:p-5 space-y-3.5 shadow-2xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-display text-sm font-extrabold text-[#1d352a]">
                       Preflight Report
                     </h2>
-                    <span className="font-measure text-[11px] font-bold text-[#15803d]">
-                      {report.issues.length} check{report.issues.length !== 1 ? "s" : ""}
-                    </span>
+                    <div className="flex items-center gap-3">
+                      <Link
+                        href="/tools"
+                        className="text-[11px] font-bold text-[#ea580c] hover:underline"
+                      >
+                        Open Pro Prepress Tools →
+                      </Link>
+                      <span className="font-measure text-[11px] font-bold text-[#15803d]">
+                        {report.issues.length} check{report.issues.length !== 1 ? "s" : ""}
+                      </span>
+                    </div>
                   </div>
+
+                  {(report.pdfDeep || report.cmykStats) && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                      {report.pdfDeep && (
+                        <>
+                          <div className="rounded-xl bg-[#f7faf5] border border-[#e3ede0] px-3 py-2">
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-[#52685d]">
+                              Color Space
+                            </div>
+                            <div className="font-measure text-xs font-bold text-[#1d352a] mt-0.5 truncate">
+                              {report.pdfDeep.hasCmykContent && !report.pdfDeep.hasRgbContent
+                                ? "CMYK Ready"
+                                : report.pdfDeep.hasRgbContent
+                                  ? settings.colorMode === "bw"
+                                    ? "RGB (B&W Print)"
+                                    : "RGB (Needs CMYK)"
+                                  : report.pdfDeep.hasGrayContent
+                                    ? "Grayscale (K)"
+                                    : "Standard"}
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-[#f7faf5] border border-[#e3ede0] px-3 py-2">
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-[#52685d]">
+                              Fonts
+                            </div>
+                            <div
+                              className={`font-measure text-xs font-bold mt-0.5 ${
+                                report.pdfDeep.unembeddedFonts.length > 0
+                                  ? "text-[#dc2626]"
+                                  : "text-[#15803d]"
+                              }`}
+                            >
+                              {report.pdfDeep.fonts.length === 0
+                                ? "Outlined / Raster"
+                                : report.pdfDeep.unembeddedFonts.length > 0
+                                  ? `${report.pdfDeep.unembeddedFonts.length} Missing`
+                                  : report.pdfDeep.fonts.every((f) => f.isBase14)
+                                    ? `${report.pdfDeep.fonts.length} Base-14`
+                                    : `${report.pdfDeep.fonts.length} Ready`}
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-[#f7faf5] border border-[#e3ede0] px-3 py-2">
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-[#52685d]">
+                              PDF Boxes
+                            </div>
+                            <div className="font-measure text-xs font-bold text-[#1d352a] mt-0.5">
+                              {report.pdfDeep.pageBoxes[0]?.hasExplicitTrimBox
+                                ? `Trim + ${report.pdfDeep.pageBoxes[0].minBleedMm} mm`
+                                : "MediaBox only"}
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-[#f7faf5] border border-[#e3ede0] px-3 py-2">
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-[#52685d]">
+                              Placed Images
+                            </div>
+                            <div
+                              className={`font-measure text-xs font-bold mt-0.5 ${
+                                report.pdfDeep.lowResImages.length > 0
+                                  ? "text-[#c2410c]"
+                                  : "text-[#15803d]"
+                              }`}
+                            >
+                              {report.pdfDeep.placedImages.length === 0
+                                ? "Vector Only"
+                                : `Min ${Math.min(...report.pdfDeep.placedImages.map((i) => i.effectiveDpi))} PPI`}
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-[#f7faf5] border border-[#e3ede0] px-3 py-2">
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-[#52685d]">
+                              Spot / Dielines
+                            </div>
+                            <div className="font-measure text-xs font-bold text-[#1d352a] mt-0.5 truncate">
+                              {report.pdfDeep.spotPlates.length === 0
+                                ? "None"
+                                : `${report.pdfDeep.spotPlates.length} Plate(s)`}
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {report.cmykStats && (() => {
+                        const isUncoatedOffice =
+                          settings.paperStockId === "70gsm" ||
+                          settings.paperStockId === "80gsm" ||
+                          settings.paperStockId === "100gsm";
+                        const liveTacLimit =
+                          settings.mode === "photo" ||
+                          settings.printerProfileId === "commercial-offset" ||
+                          !isUncoatedOffice
+                            ? 300
+                            : 260;
+                        return (
+                          <div className="rounded-xl bg-[#f7faf5] border border-[#e3ede0] px-3 py-2">
+                            <div className="text-[10px] font-semibold uppercase tracking-wide text-[#52685d]">
+                              Peak TAC
+                            </div>
+                            <div
+                              className={`font-measure text-xs font-bold mt-0.5 ${
+                                report.cmykStats.peakTacPercent > liveTacLimit
+                                  ? "text-[#dc2626]"
+                                  : "text-[#15803d]"
+                              }`}
+                            >
+                              {report.cmykStats.peakTacPercent}% / {liveTacLimit}%
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
 
                   <div
                     className={`grid grid-cols-1 ${

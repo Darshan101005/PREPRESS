@@ -17,6 +17,8 @@ import {
 import { AnalyzedPage } from "@/lib/preflight-engine";
 import {
   formatDimsPair,
+  getOrientedDimensionsMm,
+  getPaperSpec,
   mmToCm,
   mmToInches,
   PrintSettings,
@@ -106,9 +108,17 @@ export function RealSizeStudio({
   const [overlayScalePct, setOverlayScalePct] = useState<number>(58);
   const [showCameraA4Guide, setShowCameraA4Guide] = useState<boolean>(true);
 
+  const targetPaper = getPaperSpec(settings.paperSizeId);
+  const effectiveOrientation = settings.paperSizeId.startsWith("photo-passport")
+    ? "portrait"
+    : settings.orientation;
+  const targetDims = getOrientedDimensionsMm(targetPaper, effectiveOrientation);
+  const sheetWidthMm = targetDims.widthMm;
+  const sheetHeightMm = targetDims.heightMm;
+
   const pxPerMm = cardWidthPx / CARD_WIDTH_MM;
-  const trueWidthPx = Math.round(page.widthMm * pxPerMm);
-  const trueHeightPx = Math.round(page.heightMm * pxPerMm);
+  const trueWidthPx = Math.round(sheetWidthMm * pxPerMm);
+  const trueHeightPx = Math.round(sheetHeightMm * pxPerMm);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -213,7 +223,7 @@ export function RealSizeStudio({
         </div>
         <div className="flex items-center gap-2">
           <span className="font-measure text-xs font-semibold text-[#15803d] bg-[#ecfdf3] border border-[#bbf7d0] px-2.5 py-1 rounded-full">
-            {formatDimsPair(page.widthMm, page.heightMm, settings.measurementUnit)}
+            {targetPaper.shortName} · {formatDimsPair(sheetWidthMm, sheetHeightMm, settings.measurementUnit)}
           </span>
           <button
             type="button"
@@ -412,7 +422,7 @@ export function RealSizeStudio({
                   style={{ width: `${trueWidthPx}px` }}
                   className="absolute top-0 left-6 h-5 bg-white border border-[#cdd5c7] flex items-end overflow-hidden select-none"
                 >
-                  {Array.from({ length: Math.ceil(page.widthMm / 10) }).map((_, cm) => (
+                  {Array.from({ length: Math.ceil(sheetWidthMm / 10) + 1 }).map((_, cm) => (
                     <div
                       key={cm}
                       style={{ width: `${10 * pxPerMm}px` }}
@@ -428,7 +438,7 @@ export function RealSizeStudio({
                   style={{ height: `${trueHeightPx}px` }}
                   className="absolute top-6 left-0 w-5 bg-white border border-[#cdd5c7] flex flex-col overflow-hidden select-none"
                 >
-                  {Array.from({ length: Math.ceil(page.heightMm / 10) }).map((_, cm) => (
+                  {Array.from({ length: Math.ceil(sheetHeightMm / 10) + 1 }).map((_, cm) => (
                     <div
                       key={cm}
                       style={{ height: `${10 * pxPerMm}px` }}
@@ -504,28 +514,23 @@ export function RealSizeStudio({
 
           <div className="flex flex-wrap items-center justify-between text-[11px] text-[#52685d]">
             <span className="font-measure">
-              Physical output: {formatDimsPair(page.widthMm, page.heightMm, settings.measurementUnit)}{" "}
-              ({mmToCm(page.widthMm)} × {mmToCm(page.heightMm)} cm · {mmToInches(page.widthMm)} ×{" "}
-              {mmToInches(page.heightMm)} in)
+              Target sheet ({targetPaper.shortName}): {formatDimsPair(sheetWidthMm, sheetHeightMm, settings.measurementUnit)}{" "}
+              ({mmToCm(sheetWidthMm)} × {mmToCm(sheetHeightMm)} cm · {mmToInches(sheetWidthMm)} ×{" "}
+              {mmToInches(sheetHeightMm)} in)
             </span>
           </div>
         </div>
       )}
 
       {activeMode === "camera" && (() => {
-        const isPageLandscape = page.widthMm > page.heightMm;
-        const a4RefW = isPageLandscape ? 297 : 210;
-        const a4RefH = isPageLandscape ? 210 : 297;
-        const docExceedsA4 = page.widthMm > a4RefW + 2 || page.heightMm > a4RefH + 2;
-        const outerAspect = showCameraA4Guide && !docExceedsA4
-          ? a4RefW / a4RefH
-          : page.widthMm / page.heightMm;
-        const innerWidthPct = showCameraA4Guide && !docExceedsA4
-          ? Math.min(100, (page.widthMm / a4RefW) * 100)
-          : 100;
-        const innerHeightPct = showCameraA4Guide && !docExceedsA4
-          ? Math.min(100, (page.heightMm / a4RefH) * 100)
-          : 100;
+        const isPageLandscape = sheetWidthMm > sheetHeightMm;
+        const sheetName = targetPaper.shortName;
+        const refW = Math.round(sheetWidthMm);
+        const refH = Math.round(sheetHeightMm);
+        const outerAspect = sheetWidthMm / Math.max(1, sheetHeightMm);
+        const innerWidthPct = 100;
+        const innerHeightPct = 100;
+        const showCornerGuide = showCameraA4Guide;
 
         return (
           <div className={isFullscreen ? "flex-1 flex flex-col gap-3 min-h-0" : "space-y-3.5"}>
@@ -547,9 +552,9 @@ export function RealSizeStudio({
                   />
 
                   <div className="absolute top-3 left-3 z-20 rounded-full bg-white/90 backdrop-blur-sm border border-[#cde0ca] px-3 py-1 text-[11px] font-semibold text-[#1d352a] shadow-xs">
-                    {showCameraA4Guide && !docExceedsA4
-                      ? `Place a real A4 sheet under camera & match the green corners (${formatDimsPair(page.widthMm, page.heightMm, settings.measurementUnit)})`
-                      : `Match the green frame to a real sheet (${formatDimsPair(page.widthMm, page.heightMm, settings.measurementUnit)})`}
+                    {showCornerGuide
+                      ? `Place a real ${sheetName} sheet under camera & match the green corners (${formatDimsPair(sheetWidthMm, sheetHeightMm, settings.measurementUnit)})`
+                      : `Match the frame to a real sheet (${formatDimsPair(sheetWidthMm, sheetHeightMm, settings.measurementUnit)})`}
                   </div>
 
                   <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
@@ -595,19 +600,19 @@ export function RealSizeStudio({
                         aspectRatio: `${outerAspect}`,
                       }}
                       className={`relative flex items-center justify-center ${
-                        showCameraA4Guide && !docExceedsA4
+                        showCornerGuide
                           ? "border-2 border-dashed border-[#16a34a] bg-[#16a34a]/5"
                           : ""
                       }`}
                     >
-                      {showCameraA4Guide && !docExceedsA4 && (
+                      {showCornerGuide && (
                         <>
                           <span className="absolute -top-0.5 -left-0.5 w-4 h-4 border-t-[3px] border-l-[3px] border-[#16a34a]" />
                           <span className="absolute -top-0.5 -right-0.5 w-4 h-4 border-t-[3px] border-r-[3px] border-[#16a34a]" />
                           <span className="absolute -bottom-0.5 -left-0.5 w-4 h-4 border-b-[3px] border-l-[3px] border-[#16a34a]" />
                           <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 border-b-[3px] border-r-[3px] border-[#16a34a]" />
                           <span className="absolute -top-6 left-1/2 -translate-x-1/2 rounded-full bg-[#15803d] text-white px-2 py-0.5 font-measure text-[10px] font-bold whitespace-nowrap shadow-xs">
-                            Real A4 Sheet ({a4RefW} × {a4RefH} mm)
+                            {sheetName} ({refW} × {refH} mm · {isPageLandscape ? "Landscape" : "Portrait"})
                           </span>
                         </>
                       )}
@@ -639,7 +644,7 @@ export function RealSizeStudio({
                     Universal Camera Paper Overlay
                   </h4>
                   <p className="text-xs text-[#52685d] leading-relaxed">
-                    Place a real blank A4 sheet on your desk, match the green A4 corner guide in full screen, and see the exact physical print size in real time.
+                    Place a real blank {sheetName} sheet ({refW} × {refH} mm) on your desk, match the green corner guide in full screen, and see the exact physical print size in real time.
                   </p>
                   {cameraError && (
                     <p className="text-xs text-[#9a3412] bg-[#fff5eb] border border-[#fdba74] rounded-xl p-2.5">
@@ -702,16 +707,14 @@ export function RealSizeStudio({
                   />
                 </div>
                 <div className="flex items-center justify-between sm:justify-end gap-3">
-                  {!docExceedsA4 && (
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1d352a] cursor-pointer">
-                      <Switch
-                        size="sm"
-                        checked={showCameraA4Guide}
-                        onCheckedChange={setShowCameraA4Guide}
-                      />
-                      <span>A4 corner guide</span>
-                    </label>
-                  )}
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1d352a] cursor-pointer">
+                    <Switch
+                      size="sm"
+                      checked={showCameraA4Guide}
+                      onCheckedChange={setShowCameraA4Guide}
+                    />
+                    <span>{sheetName} corner guide</span>
+                  </label>
                 </div>
               </div>
             )}

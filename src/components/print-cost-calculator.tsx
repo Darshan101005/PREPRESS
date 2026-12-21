@@ -438,6 +438,11 @@ export function PrintCostCalculator({
           </span>
           <span className="font-measure text-[10px] text-[#52685d]">
             {result.effectivePages}p · {result.totalSheets} sheets
+            {blankPages.length > 0
+              ? settings.overlays.removeBlankPages
+                ? ` (excl. ${blankPages.length} blank)`
+                : ` (incl. ${blankPages.length} blank)`
+              : ""}
           </span>
         </div>
 

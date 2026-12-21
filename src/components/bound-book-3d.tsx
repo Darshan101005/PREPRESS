@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 interface BoundBook3DProps {
   pages: AnalyzedPage[];
   totalPages: number;
+  spineMm?: number;
   settings: PrintSettings;
   activePageIdx: number;
   onChangePageIdx: (idx: number) => void;
@@ -35,6 +36,7 @@ interface BoundBook3DProps {
 export function BoundBook3D({
   pages,
   totalPages,
+  spineMm: spineMmProp,
   settings,
   activePageIdx,
   onChangePageIdx,
@@ -53,10 +55,22 @@ export function BoundBook3D({
   const zoom = useCanvasZoom({ min: 0.6, max: 2.8, step: 0.2, initialScale: 1 });
   const { resetZoom } = zoom;
   const firstPagePreview = pages[0]?.previewDataUrl;
+  const flipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     resetZoom();
-  }, [firstPagePreview, isFullscreen, resetZoom]);
+    if (flipTimerRef.current) {
+      clearTimeout(flipTimerRef.current);
+      flipTimerRef.current = null;
+    }
+    setFlipState(null);
+  }, [firstPagePreview, isFullscreen, spreadMode, pages.length, resetZoom]);
+
+  useEffect(() => {
+    return () => {
+      if (flipTimerRef.current) clearTimeout(flipTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -113,7 +127,10 @@ export function BoundBook3D({
 
   const physicalSheets =
     settings.duplexMode !== "single" ? Math.ceil(totalPages / 2) : totalPages;
-  const spineMm = Math.max(0.4, Number((physicalSheets * stock.mmPerSheet).toFixed(1)));
+  const spineMm =
+    spineMmProp !== undefined
+      ? spineMmProp
+      : Math.max(0.4, Number((physicalSheets * stock.mmPerSheet).toFixed(1)));
 
   const canFlipPrev = spreadMode
     ? !isSinglePageDoc && activePageIdx > 0
@@ -150,7 +167,9 @@ export function BoundBook3D({
       });
     });
 
-    setTimeout(() => {
+    if (flipTimerRef.current) clearTimeout(flipTimerRef.current);
+    flipTimerRef.current = setTimeout(() => {
+      flipTimerRef.current = null;
       onChangePageIdx(targetIdx);
       setFlipState(null);
     }, 440);

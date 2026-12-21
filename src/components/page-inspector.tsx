@@ -28,6 +28,13 @@ import {
   PrintSettings,
 } from "@/lib/print-standards";
 import { getUnifiedPageStatus, PrintConfigValidation } from "@/lib/print-validator";
+import {
+  CMYK_PROFILES,
+  CmykProfileId,
+  CmykProofViewMode,
+  loadDataUrlToCanvas,
+  renderCmykProofDataUrl,
+} from "@/lib/cmyk-engine";
 import { useCanvasZoom } from "@/hooks/use-canvas-zoom";
 import { StudioZoomBar } from "./studio-zoom-bar";
 import { Button } from "@/components/ui/button";
@@ -63,6 +70,9 @@ export function PageInspector({
   const [splitPct, setSplitPct] = useState(50);
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [cmykMode, setCmykMode] = useState<CmykProofViewMode>("original");
+  const [cmykProfileId, setCmykProfileId] = useState<CmykProfileId>("fogra39");
+  const [proofedDataUrl, setProofedDataUrl] = useState<string | null>(null);
   const splitFrameRef = useRef<HTMLDivElement | null>(null);
 
   const zoom = useCanvasZoom({ min: 0.5, max: 3.5, step: 0.25, initialScale: 1 });
@@ -87,6 +97,29 @@ export function PageInspector({
   }, [isFullscreen]);
 
   const page = pages[activePageIdx] ?? pages[0];
+  const currentPreviewUrl = page?.previewDataUrl ?? "";
+
+  useEffect(() => {
+    if (!currentPreviewUrl || cmykMode === "original") {
+      setProofedDataUrl(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const canvas = await loadDataUrlToCanvas(currentPreviewUrl);
+        if (cancelled) return;
+        const url = renderCmykProofDataUrl(canvas, cmykProfileId, cmykMode, true);
+        if (!cancelled) setProofedDataUrl(url);
+      } catch {
+        if (!cancelled) setProofedDataUrl(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPreviewUrl, cmykMode, cmykProfileId]);
+
   if (!page) return null;
 
   const zones = computePageZonesMm(settings, page.pageNumber);
@@ -393,7 +426,7 @@ export function PageInspector({
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={page.previewDataUrl}
+            src={!isRaw && proofedDataUrl ? proofedDataUrl : page.previewDataUrl}
             alt={`Page ${page.pageNumber} ${kind}`}
             draggable={false}
             style={
@@ -558,6 +591,70 @@ export function PageInspector({
             {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
           </button>
         </div>
+      </div>
+
+      <div className="px-4 py-2 border-b border-[#e8f0e5] bg-white flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="font-semibold text-[#52685d] mr-1">Color &amp; Ink Proof:</span>
+          {(
+            [
+              ["original", "Standard"],
+              ["soft-proof", "CMYK Proof"],
+              ["gamut-mask", "Gamut Mask"],
+              ["tac-heatmap", "TAC Heatmap"],
+              ["plate-c", "C"],
+              ["plate-m", "M"],
+              ["plate-y", "Y"],
+              ["plate-k", "K"],
+            ] as const
+          ).map(([id, label]) => {
+            const active = cmykMode === id;
+            const plateColor =
+              id === "plate-c"
+                ? "bg-[#0284c7] text-white"
+                : id === "plate-m"
+                  ? "bg-[#db2777] text-white"
+                  : id === "plate-y"
+                    ? "bg-[#ca8a04] text-white"
+                    : id === "plate-k"
+                      ? "bg-[#334155] text-white"
+                      : "bg-[#16a34a] text-white";
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setCmykMode(id)}
+                className={`px-2.5 py-0.5 rounded-full font-bold transition-colors cursor-pointer ${
+                  active
+                    ? plateColor
+                    : "bg-[#f3f7f1] text-[#3d5448] hover:bg-[#e7f1e4]"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        {cmykMode !== "original" && (
+          <div className="flex items-center gap-1.5">
+            <span className="text-[#52685d] font-medium">Profile:</span>
+            <select
+              aria-label="CMYK soft-proof profile"
+              value={cmykProfileId}
+              onChange={(e) => setCmykProfileId(e.target.value as CmykProfileId)}
+              className="h-6 rounded-full border border-[#cde0ca] bg-[#f7faf5] px-2.5 text-[11px] font-semibold text-[#1d352a] focus:outline-none focus:border-[#16a34a]"
+            >
+              {CMYK_PROFILES.map((pr) => (
+                <option key={pr.id} value={pr.id}>
+                  {pr.shortName.includes("TAC")
+                    ? pr.shortName
+                    : `${pr.shortName} (${pr.maxTacPercent}% TAC)`}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       <div
@@ -844,6 +941,8 @@ export function PageInspector({
               </Button>
               <div className="flex items-center gap-1 text-xs font-measure text-[#1d352a]">
                 <input
+                  id="studio-jump-page"
+                  name="jump-page"
                   type="number"
                   aria-label="Jump to page number"
                   min={1}
