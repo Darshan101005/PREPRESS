@@ -1,37 +1,55 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSiteSettings } from "@/lib/server/site-settings";
+import { getCurrentUser } from "@/lib/server/auth";
 
-export async function POST(request: NextRequest) {
+export async function POST(req: NextRequest) {
+  const siteSettings = await getSiteSettings();
+  if (!siteSettings.payments.dodo.enabled) {
+    return NextResponse.json(
+      {
+        mode: "disabled",
+        error: siteSettings.payments.disabledMessage,
+      },
+      { status: 403 }
+    );
+  }
+
+  const body = (await req.json().catch(() => ({}))) as {
+    plan?: "pro" | "business" | "student" | "printshop";
+    billing?: "monthly" | "yearly";
+  };
+  const plan = body.plan === "business" || body.plan === "printshop" ? "business" : "pro";
+
+  const apiKey = process.env.DODO_PAYMENTS_API_KEY?.trim();
+  const productId =
+    plan === "business"
+      ? siteSettings.payments.dodo.businessProductId ||
+        process.env.NEXT_PUBLIC_DODO_BUSINESS_PRODUCT_ID ||
+        ""
+      : siteSettings.payments.dodo.proProductId ||
+        process.env.NEXT_PUBLIC_DODO_PRO_PRODUCT_ID ||
+        "";
+
+  if (!apiKey || !productId) {
+    return NextResponse.json(
+      {
+        mode: "unconfigured",
+        error:
+          "Dodo Payments checkout is enabled, but the gateway credentials or plan Product IDs are not configured yet.",
+      },
+      { status: 503 }
+    );
+  }
+
+  const user = await getCurrentUser();
+  const envBase =
+    siteSettings.payments.dodo.environment === "live_mode"
+      ? "https://live.dodopayments.com"
+      : "https://test.dodopayments.com";
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/$/, "");
+
   try {
-    const body = (await request.json()) as { plan?: "student" | "printshop" };
-    const plan = body.plan ?? "student";
-
-    const apiKey = process.env.DODO_PAYMENTS_API_KEY;
-    const environment = process.env.DODO_PAYMENTS_ENVIRONMENT || "test_mode";
-    const returnUrl =
-      process.env.DODO_PAYMENTS_RETURN_URL || "http://localhost:3000/?checkout=success";
-
-    const productId =
-      plan === "printshop"
-        ? process.env.NEXT_PUBLIC_DODO_SHOP_PRODUCT_ID || "pdt_printshop_monthly"
-        : process.env.NEXT_PUBLIC_DODO_STUDENT_PRODUCT_ID || "pdt_student_monthly";
-
-    if (!apiKey) {
-      return NextResponse.json({
-        mode: "preview",
-        message: "Preview plan activated locally for this session.",
-        plan,
-        productId,
-        environment,
-        returnUrl,
-      });
-    }
-
-    const baseUrl =
-      environment === "live_mode"
-        ? "https://live.dodopayments.com"
-        : "https://test.dodopayments.com";
-
-    const dodoRes = await fetch(`${baseUrl}/checkouts`, {
+    const dodoRes = await fetch(`${envBase}/checkouts`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -39,25 +57,33 @@ export async function POST(request: NextRequest) {
       },
       body: JSON.stringify({
         product_cart: [{ product_id: productId, quantity: 1 }],
-        return_url: returnUrl,
+        return_url: `${appUrl}/pricing?checkout=success`,
+        ...(user ? { customer: { email: user.email, name: user.name } } : {}),
+        metadata: {
+          plan,
+          billing: body.billing || "monthly",
+          userId: user?.id || "",
+        },
       }),
     });
 
-    if (!dodoRes.ok) {
-      const errText = await dodoRes.text();
+    const data = (await dodoRes.json().catch(() => ({}))) as {
+      checkout_url?: string;
+      message?: string;
+    };
+
+    if (!dodoRes.ok || !data.checkout_url) {
       return NextResponse.json(
-        { error: "Checkout session creation failed", detail: errText },
+        { error: data.message || "Could not create Dodo Payments checkout session." },
         { status: 502 }
       );
     }
 
-    const data = await dodoRes.json();
-    return NextResponse.json({
-      mode: "live",
-      checkoutUrl: data.checkout_url,
-      sessionId: data.session_id,
-    });
+    return NextResponse.json({ mode: "live", checkoutUrl: data.checkout_url });
   } catch {
-    return NextResponse.json({ error: "Invalid checkout request" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Unable to connect to Dodo Payments right now." },
+      { status: 502 }
+    );
   }
 }
