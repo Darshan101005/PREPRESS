@@ -1243,8 +1243,7 @@ async function renderDocxFallbackCanvas(
   const drawTableRow = (
     row: DocxTableRow,
     colWidthsPx: number[],
-    hasBorders: boolean,
-    isAlternateBodyRow: boolean
+    hasBorders: boolean
   ) => {
     const ctx = active.ctx;
     const cellLayouts: {
@@ -1374,7 +1373,6 @@ async function renderDocxFallbackCanvas(
       const spaceBefore = cursorY > topPx + 2 ? ptToPx(3) : 0;
       cursorY += spaceBefore;
 
-      let bodyRowIdx = 0;
       for (let rIdx = 0; rIdx < block.rows.length; rIdx++) {
         const row = block.rows[rIdx];
         const rowH = measureTableRowHeight(row, colWidthsPx);
@@ -1384,17 +1382,11 @@ async function renderDocxFallbackCanvas(
           active = createNewPage();
           cursorY = topPx;
           if (headerRow && rIdx > 0) {
-            drawTableRow(headerRow, colWidthsPx, block.hasBorders, false);
+            drawTableRow(headerRow, colWidthsPx, block.hasBorders);
           }
         }
 
-        drawTableRow(
-          row,
-          colWidthsPx,
-          block.hasBorders,
-          !row.isHeaderRow && bodyRowIdx % 2 === 1
-        );
-        if (!row.isHeaderRow) bodyRowIdx++;
+        drawTableRow(row, colWidthsPx, block.hasBorders);
       }
       cursorY += ptToPx(6.5);
       continue;

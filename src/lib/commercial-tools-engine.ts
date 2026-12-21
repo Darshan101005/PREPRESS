@@ -588,7 +588,6 @@ export async function generateBookletImposedPdf(
     if (rightNum !== null) {
       const ep = embeddedPages[rightNum - 1];
       const scale = Math.min(halfW / ep.width, sheetH / ep.height);
-      const dw = ep.width * scale;
       const dh = ep.height * scale;
       outPage.drawPage(ep, {
         x: halfW - shiftPt,

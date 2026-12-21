@@ -617,8 +617,7 @@ async function autoFixDocxToPdf(
   const drawPdfTableRow = (
     row: DocxTableRow,
     colWidthsPt: number[],
-    hasBorders: boolean,
-    isAltRow: boolean
+    hasBorders: boolean
   ) => {
     let colCursor = 0;
     let xCursor = current.leftPt;
@@ -764,7 +763,6 @@ async function autoFixDocxToPdf(
       const headerRow = block.rows[0]?.isHeaderRow ? block.rows[0] : null;
       if (cursorY < pageH - current.topPt - 4) cursorY -= 4;
 
-      let bodyIdx = 0;
       for (let rIdx = 0; rIdx < block.rows.length; rIdx++) {
         const row = block.rows[rIdx];
         const rowH = measurePdfTableRowHeight(row, colWidthsPt);
@@ -773,11 +771,10 @@ async function autoFixDocxToPdf(
           current = createSafePage(pageIndex);
           cursorY = pageH - current.topPt;
           if (headerRow && rIdx > 0) {
-            drawPdfTableRow(headerRow, colWidthsPt, block.hasBorders, false);
+            drawPdfTableRow(headerRow, colWidthsPt, block.hasBorders);
           }
         }
-        drawPdfTableRow(row, colWidthsPt, block.hasBorders, !row.isHeaderRow && bodyIdx % 2 === 1);
-        if (!row.isHeaderRow) bodyIdx++;
+        drawPdfTableRow(row, colWidthsPt, block.hasBorders);
       }
       cursorY -= 8;
       continue;

@@ -1093,7 +1093,6 @@ async function analyzePhotoFile(file: File, settings: PrintSettings): Promise<Pr
 
   const naturalWidth = img.naturalWidth;
   const naturalHeight = img.naturalHeight;
-  const isImageLandscape = naturalWidth > naturalHeight;
 
   const targetPaper = getPaperSpec(settings.paperSizeId);
   const effectiveOrientation = settings.paperSizeId.startsWith("photo-passport")

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   DEFAULT_PRINT_SETTINGS,
   getBindingSpec,
@@ -21,24 +21,32 @@ import {
   generateSamplePhotoLabImage,
 } from "@/lib/sample-generator";
 import {
-  consumeCheckAndReward,
+  applyServerQuotaToUsage,
   getDefaultUsageState,
   getRemainingChecks,
-  grantAdRewardCredit,
   GREEN_COIN_UNLOCK_COST,
-  GREEN_COINS_PER_CHECK,
-  loadUsageState,
-  PlanTier,
-  saveUsageState,
-  spendGreenCoinsForCredit,
+  loadCalibrationPxPerMm,
+  saveCalibrationPxPerMm,
   UsageState,
 } from "@/lib/usage-store";
+import {
+  getBrowserTimeZone,
+  getDeviceFingerprint,
+  getDeviceSignalSummary,
+  syncTimezoneCookie,
+} from "@/lib/device-fingerprint";
 import {
   EcoWalletDialog,
   PricingDialog,
   UnlockCreditDialog,
 } from "@/components/monetization-dialogs";
 import { CookieConsent } from "@/components/cookie-consent";
+import { MaintenanceGate } from "@/components/maintenance-gate";
+import {
+  DEFAULT_SITE_SETTINGS,
+  mergeSiteSettings,
+  SiteSettings,
+} from "@/lib/site-settings-types";
 
 export type StudioViewTab = "simulator" | "book" | "desk" | "ruler" | "camera";
 
@@ -80,6 +88,9 @@ interface PrepressContextValue {
   errorMsg: string | null;
   usage: UsageState;
   hydrated: boolean;
+  siteSettings: SiteSettings;
+  settingsLoaded: boolean;
+  refreshSiteSettings: () => Promise<void>;
   remainingChecks: number;
   activePresetId: string | null;
   preferredStudioTab: StudioViewTab;
@@ -107,25 +118,27 @@ interface PrepressContextValue {
   handleAutoFix: (passportSheetMode?: boolean) => Promise<void>;
   handleDownloadTextReport: () => void;
   saveCalibration: (pxPerMm: number) => void;
-  signInDemo: (email: string) => void;
-  signOutDemo: () => void;
+  refreshServerUsage: () => Promise<void>;
+  signOutAccount: () => Promise<void>;
+  redeemGreenCoins: () => Promise<boolean>;
   openUnlockModal: () => void;
   openEcoModal: () => void;
   openPricingModal: () => void;
   openCookieModal: () => void;
-  setPlanTierPreview: (tier: PlanTier) => void;
-  consumeToolQuota: (sheetsAtRisk?: number) => boolean;
+  consumeToolQuota: (toolSlug: string, fileKind?: string) => Promise<{ allowed: boolean; locked?: boolean }>;
 }
 
 const PrepressContext = createContext<PrepressContextValue | null>(null);
 
 export function PrepressProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [settings, setSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
   const settingsRef = useRef<PrintSettings>(settings);
   useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
+
   const [activeFile, setActiveFile] = useState<File | null>(null);
   const [report, setReport] = useState<PreflightReport | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -141,39 +154,147 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
   const analysisSeqRef = useRef<number>(0);
 
   const [usage, setUsage] = useState<UsageState>(getDefaultUsageState);
-  const usageRef = useRef<UsageState>(usage);
-  useEffect(() => {
-    usageRef.current = usage;
-  }, [usage]);
   const [hydrated, setHydrated] = useState(false);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [ecoOpen, setEcoOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
   const [cookieOpen, setCookieOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    setUsage(loadUsageState());
-    setHydrated(true);
-  }, []);
-
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     setTimeout(() => {
       setToastMsg((prev) => (prev === msg ? null : prev));
-    }, 3600);
+    }, 3800);
   }, []);
+
+  const refreshServerUsage = useCallback(async () => {
+    try {
+      const tz = syncTimezoneCookie();
+      const [deviceHash, deviceSignal] = await Promise.all([
+        getDeviceFingerprint(),
+        Promise.resolve(getDeviceSignalSummary()),
+      ]);
+      const res = await fetch("/api/quota/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceHash, deviceSignal, timezone: tz }),
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setUsage((prev) => ({
+          ...applyServerQuotaToUsage(prev, data),
+          calibratedPxPerMm: prev.calibratedPxPerMm ?? loadCalibrationPxPerMm(),
+        }));
+      }
+    } catch {
+      setUsage((prev) => ({
+        ...prev,
+        calibratedPxPerMm: prev.calibratedPxPerMm ?? loadCalibrationPxPerMm(),
+      }));
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  const refreshSiteSettings = useCallback(async () => {
+    try {
+      const res = await fetch("/api/site-settings", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.settings) {
+          setSiteSettings(mergeSiteSettings(data.settings));
+        }
+      }
+    } catch {
+    } finally {
+      setSettingsLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshServerUsage();
+    void refreshSiteSettings();
+  }, [refreshServerUsage, refreshSiteSettings]);
+
+  useEffect(() => {
+    if (!pathname || pathname.startsWith("/admin")) return;
+    let active = true;
+    (async () => {
+      try {
+        const tz = syncTimezoneCookie();
+        const deviceHash = await getDeviceFingerprint();
+        if (!active) return;
+        await fetch("/api/track", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            path: pathname,
+            referrer: typeof document !== "undefined" ? document.referrer : "",
+            deviceHash,
+            timezone: tz,
+          }),
+        });
+      } catch {}
+    })();
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   const remainingChecks = getRemainingChecks(usage);
 
-  const pushHistory = useCallback(
-    (snap: HistorySnapshot, force = false) => {
-      const now = Date.now();
-      if (!force && now - lastHistoryPushRef.current < 450) return;
-      lastHistoryPushRef.current = now;
-      setHistoryPast((prev) => [...prev.slice(-24), snap]);
+  const pushHistory = useCallback((snap: HistorySnapshot, force = false) => {
+    const now = Date.now();
+    if (!force && now - lastHistoryPushRef.current < 450) return;
+    lastHistoryPushRef.current = now;
+    setHistoryPast((prev) => [...prev.slice(-24), snap]);
+  }, []);
+
+  const consumeServerCheck = useCallback(
+    async (
+      toolSlug: string,
+      fileKind?: string
+    ): Promise<{ allowed: boolean; locked?: boolean; coinsEarned?: number }> => {
+      try {
+        const tz = getBrowserTimeZone();
+        const deviceHash = await getDeviceFingerprint();
+        const deviceSignal = getDeviceSignalSummary();
+        const res = await fetch("/api/quota/consume", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            deviceHash,
+            deviceSignal,
+            timezone: tz,
+            toolSlug,
+            fileKind,
+            path: pathname,
+          }),
+        });
+        const data = await res.json();
+        if (data.status) {
+          setUsage((prev) => applyServerQuotaToUsage(prev, data.status));
+        }
+        if (res.status === 403 || data.locked) {
+          setPricingOpen(true);
+          showToast(data.error || "Upgrade to Pro or Business to unlock this tool.");
+          return { allowed: false, locked: true };
+        }
+        if (res.status === 429 || !data.allowed) {
+          setUnlockOpen(true);
+          showToast("Check allowance reached. Redeem Green Coins or upgrade to continue.");
+          return { allowed: false };
+        }
+        return { allowed: true, coinsEarned: data.coinsEarned || 3 };
+      } catch {
+        return { allowed: false };
+      }
     },
-    []
+    [pathname, showToast]
   );
 
   const runAnalysisForFile = useCallback(
@@ -186,9 +307,18 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       setErrorMsg(null);
       setFixResult(null);
 
-      if (consumeQuota && remainingChecks <= 0) {
-        setUnlockOpen(true);
-        return;
+      let coinsEarned = 0;
+      if (consumeQuota) {
+        const kind = file.name.toLowerCase().endsWith(".docx")
+          ? "docx"
+          : file.type.startsWith("image/")
+            ? "image"
+            : "pdf";
+        const check = await consumeServerCheck("studio", kind);
+        if (!check.allowed) {
+          return;
+        }
+        coinsEarned = check.coinsEarned || 3;
       }
 
       setIsAnalyzing(true);
@@ -204,15 +334,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         setReport(result);
 
         if (consumeQuota) {
-          setUsage((prev) =>
-            consumeCheckAndReward(prev, {
-              sheetsAtRisk: result.ecoImpact.sheetsAtRisk,
-              greenCoinsReward: GREEN_COINS_PER_CHECK,
-            })
-          );
-          showToast(
-            `Inspection finished. Earned +${GREEN_COINS_PER_CHECK} Green Coins.`
-          );
+          showToast(`Verification complete. Earned +${coinsEarned} Green Coins.`);
         }
       } catch (err) {
         if (seq !== analysisSeqRef.current) return;
@@ -223,7 +345,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         if (seq === analysisSeqRef.current) setIsAnalyzing(false);
       }
     },
-    [remainingChecks, router, showToast]
+    [consumeServerCheck, router, showToast]
   );
 
   const updateSettings = useCallback(
@@ -271,11 +393,8 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       setSelectedFixPages((prev) => {
         const allNums = Array.from({ length: report.totalPages }, (_, i) => i + 1);
         const currentSet = new Set(prev === "all" ? allNums : prev);
-        if (currentSet.has(pageNumber)) {
-          currentSet.delete(pageNumber);
-        } else {
-          currentSet.add(pageNumber);
-        }
+        if (currentSet.has(pageNumber)) currentSet.delete(pageNumber);
+        else currentSet.add(pageNumber);
         const sorted = Array.from(currentSet).sort((a, b) => a - b);
         return sorted.length === report.totalPages ? "all" : sorted;
       });
@@ -314,11 +433,9 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
     (preset: "all" | "flagged" | "none") => {
       if (!report) return;
       pushHistory({ settings, selectedFixPages, deletedPages, activePresetId }, true);
-      if (preset === "all") {
-        setSelectedFixPages("all");
-      } else if (preset === "none") {
-        setSelectedFixPages([]);
-      } else {
+      if (preset === "all") setSelectedFixPages("all");
+      else if (preset === "none") setSelectedFixPages([]);
+      else {
         const flagged = report.pages
           .filter((p) => p.hits.length > 0 && !p.isBlank)
           .map((p) => p.pageNumber);
@@ -332,6 +449,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
     setHistoryPast((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
+      settingsRef.current = last.settings;
       setSettings(last.settings);
       setSelectedFixPages(last.selectedFixPages);
       setDeletedPages(last.deletedPages);
@@ -340,7 +458,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       if (activeFile) {
         void runAnalysisForFile(activeFile, last.settings, false, false);
       }
-      showToast("Undid last change.");
+      showToast("Reverted last change.");
       return prev.slice(0, -1);
     });
   }, [activeFile, runAnalysisForFile, showToast]);
@@ -365,11 +483,12 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
           ...DEFAULT_PRINT_SETTINGS,
           mode: "document",
         };
+    settingsRef.current = base;
     setSettings(base);
     if (activeFile) {
       void runAnalysisForFile(activeFile, base, false, false);
     }
-    showToast("Reset studio controls to safe defaults.");
+    showToast("Reset studio controls to defaults.");
   }, [activeFile, activePresetId, deletedPages, pushHistory, report, runAnalysisForFile, selectedFixPages, settings, showToast]);
 
   const applyPreset = useCallback(
@@ -422,7 +541,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
             paperStockId: "260gsm",
             printerProfileId: "photo-minilab",
             bindingId: "none",
-            measurementUnit: settings.measurementUnit,
+            measurementUnit: settingsRef.current.measurementUnit,
           }
         : {
             ...DEFAULT_PRINT_SETTINGS,
@@ -432,9 +551,10 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
             paperStockId: "80gsm",
             printerProfileId: "universal-safe",
             bindingId: "none",
-            measurementUnit: settings.measurementUnit,
+            measurementUnit: settingsRef.current.measurementUnit,
           };
 
+      settingsRef.current = nextSettings;
       setSettings(nextSettings);
       setActivePresetId(null);
       setSelectedFixPages("all");
@@ -443,7 +563,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       setPreferredStudioTab("simulator");
       await runAnalysisForFile(file, nextSettings, true, redirectToStudio);
     },
-    [settings.measurementUnit, runAnalysisForFile]
+    [runAnalysisForFile]
   );
 
   const loadSampleReport = useCallback(
@@ -455,6 +575,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         printerProfileId: "universal-safe",
         bindingId: "none",
       };
+      settingsRef.current = sampleSettings;
       setSettings(sampleSettings);
       setActivePresetId(null);
       setSelectedFixPages("all");
@@ -466,7 +587,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       try {
         const sampleFile = await generateSampleCollegeReportPdf();
         await runAnalysisForFile(sampleFile, sampleSettings, false, false);
-        showToast("Loaded 6-page sample report (includes blank Page 5).");
+        showToast("Loaded 6-page A4 sample report.");
       } finally {
         setIsAnalyzing(false);
       }
@@ -486,6 +607,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         bindingId: "none",
         photoFitMode: "fill-crop",
       };
+      settingsRef.current = sampleSettings;
       setSettings(sampleSettings);
       setActivePresetId("photolab-4x6");
       setSelectedFixPages("all");
@@ -516,45 +638,43 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
     setHistoryPast([]);
   }, []);
 
-  const switchStudioMode = useCallback(
-    (nextMode: PrintMode) => {
-      if (settings.mode === nextMode && !activeFile) return;
-      analysisSeqRef.current++;
-      setIsAnalyzing(false);
-      setActiveFile(null);
-      setReport(null);
-      setFixResult(null);
-      setErrorMsg(null);
-      setActivePresetId(null);
-      setSelectedFixPages("all");
-      setDeletedPages([]);
-      setHistoryPast([]);
-      setPreferredStudioTab("simulator");
+  const switchStudioMode = useCallback((nextMode: PrintMode) => {
+    if (settingsRef.current.mode === nextMode && !activeFile) return;
+    analysisSeqRef.current++;
+    setIsAnalyzing(false);
+    setActiveFile(null);
+    setReport(null);
+    setFixResult(null);
+    setErrorMsg(null);
+    setActivePresetId(null);
+    setSelectedFixPages("all");
+    setDeletedPages([]);
+    setHistoryPast([]);
+    setPreferredStudioTab("simulator");
 
-      const nextSettings: PrintSettings =
-        nextMode === "photo"
-          ? {
-              ...DEFAULT_PRINT_SETTINGS,
-              mode: "photo",
-              paperSizeId: "photo-4x6",
-              paperStockId: "260gsm",
-              printerProfileId: "photo-minilab",
-              bindingId: "none",
-              measurementUnit: settings.measurementUnit,
-            }
-          : {
-              ...DEFAULT_PRINT_SETTINGS,
-              mode: "document",
-              paperSizeId: "a4",
-              paperStockId: "80gsm",
-              printerProfileId: "universal-safe",
-              bindingId: "none",
-              measurementUnit: settings.measurementUnit,
-            };
-      setSettings(nextSettings);
-    },
-    [activeFile, settings.measurementUnit, settings.mode]
-  );
+    const nextSettings: PrintSettings =
+      nextMode === "photo"
+        ? {
+            ...DEFAULT_PRINT_SETTINGS,
+            mode: "photo",
+            paperSizeId: "photo-4x6",
+            paperStockId: "260gsm",
+            printerProfileId: "photo-minilab",
+            bindingId: "none",
+            measurementUnit: settingsRef.current.measurementUnit,
+          }
+        : {
+            ...DEFAULT_PRINT_SETTINGS,
+            mode: "document",
+            paperSizeId: "a4",
+            paperStockId: "80gsm",
+            printerProfileId: "universal-safe",
+            bindingId: "none",
+            measurementUnit: settingsRef.current.measurementUnit,
+          };
+    settingsRef.current = nextSettings;
+    setSettings(nextSettings);
+  }, [activeFile]);
 
   const handleAutoFix = useCallback(
     async (passportSheetMode?: boolean) => {
@@ -562,8 +682,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       const validation = validatePrintConfiguration(report, settings, deletedPages);
       if (validation.isExportBlocked) {
         showToast(
-          validation.blockers[0]?.title ||
-            "Resolve incompatible print settings before exporting."
+          validation.blockers[0]?.title || "Resolve incompatible print settings before exporting."
         );
         return;
       }
@@ -591,13 +710,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
-
-        setUsage((prev) => {
-          const updated = { ...prev, greenCoins: prev.greenCoins + GREEN_COINS_PER_CHECK };
-          saveUsageState(updated);
-          return updated;
-        });
-        showToast(`Downloaded ${fixed.fileName} (+${GREEN_COINS_PER_CHECK} Green Coins).`);
+        showToast(`Downloaded ${fixed.fileName}.`);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Auto-Fix failed on this file.");
       } finally {
@@ -623,74 +736,57 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
 
   const saveCalibration = useCallback(
     (pxPerMm: number) => {
-      setUsage((prev) => {
-        const next = { ...prev, calibratedPxPerMm: pxPerMm };
-        saveUsageState(next);
-        return next;
-      });
+      saveCalibrationPxPerMm(pxPerMm);
+      setUsage((prev) => ({ ...prev, calibratedPxPerMm: pxPerMm }));
       showToast(`1:1 display scale locked (${pxPerMm.toFixed(2)} px/mm).`);
     },
     [showToast]
   );
 
-  const signInDemo = useCallback(
-    (email: string) => {
-      setUsage((prev) => {
-        const next = { ...prev, userEmail: email };
-        saveUsageState(next);
-        return next;
-      });
-      showToast(`Signed in as ${email}.`);
-      router.push("/studio");
-    },
-    [router, showToast]
-  );
+  const signOutAccount = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {}
+    await refreshServerUsage();
+    showToast("Signed out of your workspace.");
+    router.push("/");
+  }, [refreshServerUsage, router, showToast]);
 
-  const signOutDemo = useCallback(() => {
-    setUsage((prev) => {
-      const next = { ...prev, userEmail: null };
-      saveUsageState(next);
-      return next;
-    });
-    showToast("Signed out cleanly.");
+  const redeemGreenCoins = useCallback(async (): Promise<boolean> => {
+    try {
+      const tz = getBrowserTimeZone();
+      const deviceHash = await getDeviceFingerprint();
+      const deviceSignal = getDeviceSignalSummary();
+      const res = await fetch("/api/quota/redeem", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceHash, deviceSignal, timezone: tz }),
+      });
+      const data = await res.json();
+      if (data.status) {
+        setUsage((prev) => applyServerQuotaToUsage(prev, data.status));
+      }
+      if (!res.ok || !data.ok) {
+        showToast(data.error || "Could not redeem Green Coins.");
+        return false;
+      }
+      showToast(`Redeemed ${GREEN_COIN_UNLOCK_COST} Green Coins for +1 preflight check.`);
+      return true;
+    } catch {
+      showToast("Unable to connect right now.");
+      return false;
+    }
   }, [showToast]);
 
   const consumeToolQuota = useCallback(
-    (sheetsAtRisk = 1): boolean => {
-      const latest = loadUsageState();
-      const rem = getRemainingChecks(latest);
-      if (rem <= 0) {
-        setUsage(latest);
-        setUnlockOpen(true);
-        return false;
+    async (toolSlug: string, fileKind?: string): Promise<{ allowed: boolean; locked?: boolean }> => {
+      const res = await consumeServerCheck(toolSlug, fileKind);
+      if (res.allowed) {
+        showToast(`Verification started. Earned +${res.coinsEarned || 3} Green Coins.`);
       }
-      const next = consumeCheckAndReward(latest, {
-        sheetsAtRisk,
-        greenCoinsReward: GREEN_COINS_PER_CHECK,
-      });
-      setUsage(next);
-      showToast(
-        `Check started (${getRemainingChecks(next)}/${next.dailyFreeLimit} left · +${GREEN_COINS_PER_CHECK} Green Coins).`
-      );
-      return true;
+      return { allowed: res.allowed, locked: res.locked };
     },
-    [showToast]
-  );
-
-  const setPlanTierPreview = useCallback(
-    (tier: PlanTier) => {
-      setUsage((prev) => {
-        const next = { ...prev, planTier: tier };
-        saveUsageState(next);
-        return next;
-      });
-      showToast(
-        tier === "free"
-          ? "Switched to Starter plan."
-          : `Activated ${tier === "printshop" ? "Business" : "Pro"} plan preview.`
-      );
-    },
-    [showToast]
+    [consumeServerCheck, showToast]
   );
 
   return (
@@ -705,6 +801,9 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         errorMsg,
         usage,
         hydrated,
+        siteSettings,
+        settingsLoaded,
+        refreshSiteSettings,
         remainingChecks,
         activePresetId,
         preferredStudioTab,
@@ -732,13 +831,13 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         handleAutoFix,
         handleDownloadTextReport,
         saveCalibration,
-        signInDemo,
-        signOutDemo,
+        refreshServerUsage,
+        signOutAccount,
+        redeemGreenCoins,
         openUnlockModal: () => setUnlockOpen(true),
         openEcoModal: () => setEcoOpen(true),
         openPricingModal: () => setPricingOpen(true),
         openCookieModal: () => setCookieOpen(true),
-        setPlanTierPreview,
         consumeToolQuota,
       }}
     >
@@ -756,27 +855,17 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
 
       <CookieConsent manageOpen={cookieOpen} onManageOpenChange={setCookieOpen} />
 
+      <MaintenanceGate
+        maintenance={siteSettings.maintenance}
+        supportEmail={siteSettings.site.supportEmail}
+      />
+
       <UnlockCreditDialog
         open={unlockOpen}
         onOpenChange={setUnlockOpen}
         usage={usage}
-        onRedeemCoins={() => {
-          const updated = spendGreenCoinsForCredit(usage);
-          if (updated) {
-            setUsage(updated);
-            const rem = getRemainingChecks(updated);
-            showToast(
-              `Redeemed ${GREEN_COIN_UNLOCK_COST} Green Coins (+1 run · ${rem}/${updated.dailyFreeLimit}).`
-            );
-          }
-        }}
-        onCompleteAdReward={() => {
-          const updated = grantAdRewardCredit(usage);
-          if (updated) {
-            setUsage(updated);
-            const rem = getRemainingChecks(updated);
-            showToast(`Sponsor spot finished (+1 run · ${rem}/${updated.dailyFreeLimit}).`);
-          }
+        onRedeemCoins={async () => {
+          await redeemGreenCoins();
         }}
         onOpenPricing={() => {
           setUnlockOpen(false);
@@ -788,15 +877,8 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         open={ecoOpen}
         onOpenChange={setEcoOpen}
         usage={usage}
-        onRedeemCoins={() => {
-          const updated = spendGreenCoinsForCredit(usage);
-          if (updated) {
-            setUsage(updated);
-            const rem = getRemainingChecks(updated);
-            showToast(
-              `Redeemed ${GREEN_COIN_UNLOCK_COST} Green Coins (+1 run · ${rem}/${updated.dailyFreeLimit}).`
-            );
-          }
+        onRedeemCoins={async () => {
+          await redeemGreenCoins();
         }}
       />
 
@@ -804,7 +886,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         open={pricingOpen}
         onOpenChange={setPricingOpen}
         currentTier={usage.planTier}
-        onSelectTierPreview={setPlanTierPreview}
+        pricingCurrency={usage.pricingCurrency}
       />
     </PrepressContext.Provider>
   );

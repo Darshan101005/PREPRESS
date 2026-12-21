@@ -19,12 +19,14 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { StudioViewTab, usePrepress } from "@/context/prepress-context";
+import { computePlanPricing } from "@/lib/site-settings-types";
 import { SiteFooter, SiteHeader } from "./site-shell";
 import { GoldCoin3D } from "./brand-assets";
 import { HeroProofSpecimen } from "./hero-proof-specimen";
 import { LiquidUploadZone } from "./liquid-upload-zone";
 import { GlobalDropCatcher } from "./global-drop-catcher";
 import { Button } from "@/components/ui/button";
+import { Shimmer } from "@/components/ui/shimmer";
 import {
   Accordion,
   AccordionContent,
@@ -123,21 +125,28 @@ export function HomeLanding() {
   const {
     settings,
     usage,
+    hydrated,
+    siteSettings,
+    settingsLoaded,
     isAnalyzing,
     errorMsg,
     updateSettings,
     handleFileIncoming,
     loadSampleReport,
     loadSamplePhoto,
-    setPlanTierPreview,
     showToast,
   } = usePrepress();
 
   const [activeWalkthrough, setActiveWalkthrough] = useState<StudioViewTab>("simulator");
-  const [annual, setAnnual] = useState(true);
+  const [annual, setAnnual] = useState(false);
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
   const [checkoutBanner, setCheckoutBanner] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  const pricingReady = hydrated && settingsLoaded;
+  const p = siteSettings.pricing;
+  const c = siteSettings.coins;
+  const dodoEnabled = siteSettings.payments.dodo.enabled;
 
   useGSAP(
     () => {
@@ -170,24 +179,31 @@ export function HomeLanding() {
     { scope: rootRef }
   );
 
-  const handleCheckout = async (plan: "student" | "printshop") => {
+  const handleCheckout = async (plan: "pro" | "business") => {
+    const disabledNotice = (siteSettings.payments.disabledMessage || "").trim();
+    if (!dodoEnabled) {
+      if (disabledNotice) {
+        setCheckoutBanner(disabledNotice);
+      }
+      return;
+    }
     setLoadingPlan(plan);
     setCheckoutBanner(null);
     try {
       const res = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan }),
+        body: JSON.stringify({ plan, billing: annual ? "yearly" : "monthly" }),
       });
       const data = await res.json();
       if (data.mode === "live" && data.checkoutUrl) {
         window.location.href = data.checkoutUrl;
         return;
       }
-      setPlanTierPreview(plan);
-      setCheckoutBanner(
-        data.message || "Preview plan activated locally for this session."
-      );
+      const nextMsg = String(data.error || data.message || disabledNotice || "").trim();
+      if (nextMsg) {
+        setCheckoutBanner(nextMsg);
+      }
     } catch {
       showToast("Could not connect to checkout right now.");
     } finally {
@@ -197,8 +213,14 @@ export function HomeLanding() {
 
   const currentView =
     WALKTHROUGH_VIEWS.find((v) => v.id === activeWalkthrough) ?? WALKTHROUGH_VIEWS[0];
-  const studentPrice = annual ? "$3.75" : "$4.99";
-  const shopPrice = annual ? "$14.25" : "$19";
+  const starterPricing = computePlanPricing("free", usage.pricingCurrency, p);
+  const proPricing = computePlanPricing("pro", usage.pricingCurrency, p);
+  const bizPricing = computePlanPricing("business", usage.pricingCurrency, p);
+  const maxYearlyDiscount = Math.max(proPricing.discountPercent, bizPricing.discountPercent);
+  const yearlyBadgeLabel =
+    proPricing.discountPercent === bizPricing.discountPercent
+      ? `Save ${proPricing.discountPercent}%`
+      : `Up to ${maxYearlyDiscount}% off`;
 
   return (
     <div ref={rootRef} className="min-h-screen flex flex-col bg-[#f7faf5] text-[#1d352a]">
@@ -742,7 +764,7 @@ export function HomeLanding() {
               Start free every day. Upgrade when you print more.
             </h2>
             <p className="text-sm sm:text-base text-[#52685d]">
-              Every tier keeps your files 100% browser-local. Upgrade anytime or stay free with 3 daily runs, Green Coins, and 5-second sponsor spots.
+              Every tier keeps your files 100% browser-local. Start free with {p.starterDailyChecks} daily checks and Green Coins, or upgrade for ad-free commercial preflight.
             </p>
 
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#e2e8f0] p-1.5 shadow-xs">
@@ -770,13 +792,20 @@ export function HomeLanding() {
                       : "bg-[#ffedd5] text-[#9a3412]"
                   }`}
                 >
-                  -25%
+                  {yearlyBadgeLabel}
                 </span>
               </button>
             </div>
           </div>
 
-          {checkoutBanner && (
+          {pricingReady && !dodoEnabled && siteSettings.payments.disabledMessage.trim() && (
+            <div className="max-w-3xl mx-auto mb-6 rounded-xl bg-[#fff5eb] border border-[#fdba74] px-4 py-3 text-xs sm:text-sm text-[#9a3412] flex items-center gap-2.5">
+              <Lock className="size-4 text-[#ea580c] shrink-0" />
+              <span>{siteSettings.payments.disabledMessage.trim()}</span>
+            </div>
+          )}
+
+          {checkoutBanner && checkoutBanner.trim() && (
             <div className="max-w-3xl mx-auto mb-6 rounded-xl bg-[#ecfdf3] border border-[#bbf7d0] px-4 py-3 text-xs sm:text-sm text-[#166534] flex items-center gap-2.5">
               <ShieldCheck className="size-4 text-[#16a34a] shrink-0" />
               <span>{checkoutBanner}</span>
@@ -798,28 +827,37 @@ export function HomeLanding() {
                 </div>
 
                 <div className="mt-6 flex items-baseline gap-1.5">
-                  <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
-                    $0
-                  </span>
-                  <span className="text-sm text-[#64748b]">/ forever</span>
+                  {!pricingReady ? (
+                    <Shimmer className="h-10 w-24 rounded-xl" />
+                  ) : (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                        {starterPricing.monthlyDisplay}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ {annual ? "year" : "month"}</span>
+                    </>
+                  )}
+                </div>
+                <div className="text-xs text-[#64748b] mt-1 font-measure">
+                  No card required · Free forever
                 </div>
 
                 <ul className="mt-6 pt-6 border-t border-[#edf2f7] space-y-3 text-sm text-[#334155]">
                   <li className="flex items-start gap-2.5">
                     <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>3 fresh preflight & Auto-Fix runs daily</span>
+                    <span>{p.starterDailyChecks} verified checks per day</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>All 5 Studio views (2D, 3D Book, 3D Desk, 1:1, Camera)</span>
+                    <span>Earn +{c.freePerCheck} Green Coins per check (redeem {c.redeemCost} for +1 check)</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Earn Green Coins + unlock extra runs via sponsor spots</span>
+                    <span>Document &amp; Photo Studio + DPI Checker &amp; Spine Calculator</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>All 8 printer profiles + Custom mm margins</span>
+                    <span>All 8 printer profiles + Custom mm margins (ad-supported)</span>
                   </li>
                 </ul>
               </div>
@@ -859,29 +897,56 @@ export function HomeLanding() {
                   </p>
                 </div>
 
-                <div className="mt-6 flex items-baseline gap-1.5">
-                  <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
-                    {studentPrice}
-                  </span>
-                  <span className="text-sm text-[#64748b]">/ month</span>
+                <div className="mt-6 flex items-baseline gap-2 flex-wrap">
+                  {!pricingReady ? (
+                    <Shimmer className="h-10 w-28 rounded-xl" />
+                  ) : annual ? (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                        {proPricing.yearlyTotalDisplay}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ year</span>
+                      {proPricing.discountPercent > 0 && (
+                        <span className="font-measure text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#fff5eb] border border-[#fdba74] text-[#9a3412]">
+                          Save {proPricing.discountPercent}%
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                        {proPricing.monthlyDisplay}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ month</span>
+                    </>
+                  )}
+                </div>
+                <div className="text-xs text-[#64748b] mt-1.5 font-measure">
+                  {!pricingReady ? (
+                    <Shimmer className="h-3.5 w-44" />
+                  ) : annual ? (
+                    `${proPricing.yearlyPerMonthDisplay} / month · One-time · No autopay`
+                  ) : (
+                    "One-time monthly payment · No autopay"
+                  )}
                 </div>
 
                 <ul className="mt-6 pt-6 border-t border-[#edf2f7] space-y-3 text-sm text-[#334155]">
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Unlimited PDF, Word (.docx) & Photo Lab runs</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>{p.proMonthlyChecks.toLocaleString()} checks per month across Studio &amp; all tools</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>8-Up 300 DPI 4×6 Passport Photo Sheet export</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>Zero advertisements anywhere on the platform</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Spiral, Soft-Bind & University Thesis Auto-Fix</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>Earn +{c.paidPerCheck} Green Coins per check (redeem {c.redeemCost} for +1 check)</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Zero sponsor ads + 2x Green Coins rewards</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>All 8 commercial Prepress tools unlocked</span>
                   </li>
                 </ul>
               </div>
@@ -890,21 +955,23 @@ export function HomeLanding() {
                 <Button
                   size="lg"
                   variant="outline"
-                  disabled={loadingPlan === "student" || usage.planTier === "student"}
-                  onClick={() => void handleCheckout("student")}
+                  disabled={!pricingReady || !dodoEnabled || loadingPlan === "pro" || usage.planTier === "pro"}
+                  onClick={() => void handleCheckout("pro")}
                   className={`w-full h-12 rounded-full border-[#cbd5e1] bg-white text-[#1d352a] font-bold gap-2 transition-colors duration-200 pressable ${
                     annual
                       ? "group-hover:bg-[#ea580c] group-hover:text-white group-hover:border-[#ea580c] hover:bg-[#f97316] hover:text-white hover:border-[#f97316]"
                       : "group-hover:bg-[#16a34a] group-hover:text-white group-hover:border-[#16a34a] hover:bg-[#15803d] hover:text-white hover:border-[#15803d]"
                   }`}
                 >
-                  <Rocket className="size-4" />
+                  {!dodoEnabled && pricingReady ? <Lock className="size-4" /> : <Rocket className="size-4" />}
                   <span>
-                    {usage.planTier === "student"
+                    {usage.planTier === "pro"
                       ? "Active Plan"
-                      : loadingPlan === "student"
-                        ? "Preparing checkout..."
-                        : "Upgrade to Pro"}
+                      : !dodoEnabled && pricingReady
+                        ? "Checkout Paused"
+                        : loadingPlan === "pro"
+                          ? "Preparing checkout..."
+                          : "Upgrade to Pro"}
                   </span>
                 </Button>
               </div>
@@ -925,33 +992,60 @@ export function HomeLanding() {
                 <div className="mt-4">
                   <h3 className="font-display text-2xl font-extrabold text-[#1d352a]">Business</h3>
                   <p className="text-sm text-[#52685d] mt-1.5 leading-relaxed">
-                    Counter speed and commercial bleed precision for print shops and photo labs.
+                    High-volume commercial prepress for print shops, agencies, and packaging counters.
                   </p>
                 </div>
 
-                <div className="mt-6 flex items-baseline gap-1.5">
-                  <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
-                    {shopPrice}
-                  </span>
-                  <span className="text-sm text-[#64748b]">/ month</span>
+                <div className="mt-6 flex items-baseline gap-2 flex-wrap">
+                  {!pricingReady ? (
+                    <Shimmer className="h-10 w-28 rounded-xl" />
+                  ) : annual ? (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                        {bizPricing.yearlyTotalDisplay}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ year</span>
+                      {bizPricing.discountPercent > 0 && (
+                        <span className="font-measure text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#fff5eb] border border-[#fdba74] text-[#9a3412]">
+                          Save {bizPricing.discountPercent}%
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                        {bizPricing.monthlyDisplay}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ month</span>
+                    </>
+                  )}
+                </div>
+                <div className="text-xs text-[#64748b] mt-1.5 font-measure">
+                  {!pricingReady ? (
+                    <Shimmer className="h-3.5 w-44" />
+                  ) : annual ? (
+                    `${bizPricing.yearlyPerMonthDisplay} / month · One-time · No autopay`
+                  ) : (
+                    "One-time monthly payment · No autopay"
+                  )}
                 </div>
 
                 <ul className="mt-6 pt-6 border-t border-[#edf2f7] space-y-3 text-sm text-[#334155]">
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Everything in Pro</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>{p.businessMonthlyChecks.toLocaleString()} checks per month across Studio &amp; all tools</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Commercial 6 mm Bleed & Hairline Trim Marks</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>Zero advertisements anywhere on the platform</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Duplex odd/even mirrored spine imposition</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>Earn +{c.paidPerCheck} Green Coins per check (redeem {c.redeemCost} for +1 check)</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Multi-counter Print Shop Instruction Cards</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>All 8 commercial tools including Packaging &amp; Barcodes</span>
                   </li>
                 </ul>
               </div>
@@ -960,21 +1054,23 @@ export function HomeLanding() {
                 <Button
                   size="lg"
                   variant="outline"
-                  disabled={loadingPlan === "printshop" || usage.planTier === "printshop"}
-                  onClick={() => void handleCheckout("printshop")}
+                  disabled={!pricingReady || !dodoEnabled || loadingPlan === "business" || usage.planTier === "business"}
+                  onClick={() => void handleCheckout("business")}
                   className={`w-full h-12 rounded-full border-[#cbd5e1] bg-white text-[#1d352a] font-bold gap-2 transition-colors duration-200 pressable ${
                     annual
                       ? "group-hover:bg-[#ea580c] group-hover:text-white group-hover:border-[#ea580c] hover:bg-[#f97316] hover:text-white hover:border-[#f97316]"
                       : "group-hover:bg-[#16a34a] group-hover:text-white group-hover:border-[#16a34a] hover:bg-[#15803d] hover:text-white hover:border-[#15803d]"
                   }`}
                 >
-                  <Rocket className="size-4" />
+                  {!dodoEnabled && pricingReady ? <Lock className="size-4" /> : <Rocket className="size-4" />}
                   <span>
-                    {usage.planTier === "printshop"
+                    {usage.planTier === "business"
                       ? "Active Plan"
-                      : loadingPlan === "printshop"
-                        ? "Preparing checkout..."
-                        : "Upgrade to Business"}
+                      : !dodoEnabled && pricingReady
+                        ? "Checkout Paused"
+                        : loadingPlan === "business"
+                          ? "Preparing checkout..."
+                          : "Upgrade to Business"}
                   </span>
                 </Button>
               </div>
@@ -989,19 +1085,21 @@ export function HomeLanding() {
                   How Green Coins work
                 </h3>
                 <p className="text-xs sm:text-sm text-[#52685d] leading-relaxed">
-                  Every time you inspect a PDF, Word document, or photo in Studio, you earn <strong className="text-[#1d352a]">+3 Green Coins</strong> automatically. Once your daily runs reach 0/3, redeem <strong className="text-[#1d352a]">15 Green Coins</strong> per run to top up your credits and keep printing mistake-free.
+                  Every time you inspect a PDF, Word document, or photo, you earn <strong className="text-[#1d352a]">+{c.freePerCheck} Green Coins</strong> on Starter or <strong className="text-[#1d352a]">+{c.paidPerCheck} Green Coins</strong> on Pro and Business. Redeem <strong className="text-[#1d352a]">{c.redeemCost} Green Coins</strong> anytime to add an extra preflight check.
                 </p>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 w-full lg:w-auto shrink-0">
               <div className="rounded-xl bg-[#f7faf5] border border-[#dce7d8] px-4 py-2.5 text-center min-w-[120px]">
-                <div className="font-measure text-base font-bold text-[#15803d]">+3 Coins</div>
-                <div className="text-[11px] text-[#52685d] mt-0.5">Per file check</div>
+                <div className="font-measure text-base font-bold text-[#15803d]">
+                  +{c.freePerCheck} / +{c.paidPerCheck}
+                </div>
+                <div className="text-[11px] text-[#52685d] mt-0.5">Coins per check</div>
               </div>
               <div className="rounded-xl bg-[#fff7ed] border border-[#fed7aa] px-4 py-2.5 text-center min-w-[120px]">
-                <div className="font-measure text-base font-bold text-[#ea580c]">15 Coins</div>
-                <div className="text-[11px] text-[#52685d] mt-0.5">Redeem +1 run</div>
+                <div className="font-measure text-base font-bold text-[#ea580c]">{c.redeemCost} Coins</div>
+                <div className="text-[11px] text-[#52685d] mt-0.5">Redeem +1 check</div>
               </div>
             </div>
           </div>
@@ -1061,7 +1159,7 @@ export function HomeLanding() {
                     How is Photo Lab Studio different from Document Studio?
                   </AccordionTrigger>
                   <AccordionContent className="text-sm text-[#52685d] leading-relaxed">
-                    When you upload a photo, Studio automatically switches to Photo Lab mode — hiding book binding and duplex controls while unlocking 4×6, 5×7, 8×10, and 8-Up Passport layouts, Crop Pan X/Y sliders, Brightness/Contrast, Warm/B&W studio looks, and Glossy/Luster/Matte finish previews.
+                    When you upload a photo, Studio automatically switches to Photo Lab mode, hiding book binding and duplex controls while unlocking 4×6, 5×7, 8×10, and 8-Up Passport layouts, Crop Pan X/Y sliders, Brightness/Contrast, Warm/B&W studio looks, and Glossy/Luster/Matte finish previews.
                   </AccordionContent>
                 </AccordionItem>
                 <AccordionItem value="q4">
@@ -1069,7 +1167,7 @@ export function HomeLanding() {
                     Can I use Prepress without paying a subscription?
                   </AccordionTrigger>
                   <AccordionContent className="text-sm text-[#52685d] leading-relaxed">
-                    Yes. Every visitor gets 3 free daily runs, earns +3 Green Coins for every file check, and can redeem 15 Green Coins or watch a 5-second sponsor spot for extra runs anytime.
+                    Yes. Starter includes {p.starterDailyChecks} verified checks every day, earns +{c.freePerCheck} Green Coins on every file check, and lets you redeem {c.redeemCost} Green Coins for an additional check whenever needed.
                   </AccordionContent>
                 </AccordionItem>
               </Accordion>

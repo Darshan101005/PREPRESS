@@ -16,7 +16,6 @@ import {
 import {
   PREPRESS_TOOLS,
   PrepressToolMeta,
-  ToolSlug,
 } from "@/lib/tools-catalog";
 import {
   analyzeCanvasCmyk,
@@ -55,6 +54,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { usePrepress } from "@/context/prepress-context";
 import { GlobalDropCatcher } from "@/components/global-drop-catcher";
+import { formatPlanPricing } from "@/lib/plans";
 
 function inspectBleedSafeZone(
   canvas: HTMLCanvasElement,
@@ -304,7 +304,10 @@ interface LoadedToolAsset {
 }
 
 export function ToolRunner({ tool }: { tool: PrepressToolMeta }) {
-  const { consumeToolQuota } = usePrepress();
+  const { consumeToolQuota, usage, siteSettings, settingsLoaded } = usePrepress();
+  const toolCfg = siteSettings.tools[tool.slug];
+  const isHiddenByAdmin = settingsLoaded && toolCfg && !toolCfg.visible;
+  const isLocked = Boolean(toolCfg?.proOnly) && usage.planTier === "free";
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [asset, setAsset] = useState<LoadedToolAsset | null>(null);
   const [loading, setLoading] = useState(false);
@@ -398,9 +401,16 @@ export function ToolRunner({ tool }: { tool: PrepressToolMeta }) {
       return;
     }
 
+    if (isLocked && !isSample) {
+      const proLabel = formatPlanPricing("pro", usage.pricingCurrency, false).displayPrice;
+      const bizLabel = formatPlanPricing("business", usage.pricingCurrency, false).displayPrice;
+      setErrorMsg(`Upgrade to Pro (${proLabel}/mo) or Business (${bizLabel}/mo) to unlock this commercial prepress tool.`);
+      return;
+    }
+
     if (!isSample) {
-      const allowed = consumeToolQuota(1);
-      if (!allowed) return;
+      const check = await consumeToolQuota(tool.slug, isPdf ? "pdf" : "image");
+      if (!check.allowed) return;
     }
 
     setLoading(true);
@@ -684,6 +694,38 @@ export function ToolRunner({ tool }: { tool: PrepressToolMeta }) {
     });
   }, [asset]);
 
+  if (isHiddenByAdmin) {
+    return (
+      <div className="max-w-[900px] w-full mx-auto px-5 sm:px-8 py-16">
+        <div className="rounded-3xl bg-white border border-[#dce7d8] p-10 text-center space-y-4 shadow-2xs">
+          <div className="mx-auto size-12 rounded-2xl bg-[#fff5eb] border border-[#fdba74] flex items-center justify-center">
+            <Lock className="size-6 text-[#ea580c]" />
+          </div>
+          <h1 className="font-display text-2xl font-extrabold text-[#1d352a]">
+            {tool.shortTitle} is temporarily unavailable
+          </h1>
+          <p className="text-sm text-[#52685d] max-w-md mx-auto">
+            This tool is currently paused by the Prepress administrator. Explore other active prepress tools or open Studio.
+          </p>
+          <div className="flex items-center justify-center gap-3 pt-2">
+            <Link
+              href="/tools"
+              className="rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold text-sm px-6 py-2.5"
+            >
+              Browse Active Tools
+            </Link>
+            <Link
+              href="/studio"
+              className="rounded-full border border-[#cde0ca] bg-white text-[#1d352a] font-bold text-sm px-6 py-2.5"
+            >
+              Open Studio
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-[1360px] w-full mx-auto px-5 sm:px-8 py-8 sm:py-10 space-y-6">
       {hasFileInput && (
@@ -782,7 +824,7 @@ export function ToolRunner({ tool }: { tool: PrepressToolMeta }) {
       )}
 
       <div className="flex gap-1.5 overflow-x-auto pb-1">
-        {PREPRESS_TOOLS.map((t) => {
+        {PREPRESS_TOOLS.filter((t) => siteSettings.tools[t.slug]?.visible !== false).map((t) => {
           const active = t.slug === tool.slug;
           return (
             <Link
@@ -801,11 +843,50 @@ export function ToolRunner({ tool }: { tool: PrepressToolMeta }) {
       </div>
 
       <div className="space-y-1.5">
-        <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1d352a]">
-          {tool.title}
-        </h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1d352a]">
+            {tool.title}
+          </h1>
+          {isLocked && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#fff5eb] border border-[#fdba74] px-3 py-1 text-xs font-bold text-[#9a3412]">
+              <Lock className="size-3.5" />
+              Pro &amp; Business Feature
+            </span>
+          )}
+        </div>
         <p className="text-sm text-[#52685d] max-w-3xl leading-relaxed">{tool.description}</p>
       </div>
+
+      {isLocked && (
+        <div className="rounded-2xl bg-white border-2 border-[#fdba74] p-6 sm:p-8 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#ea580c]">
+              <Lock className="size-3.5" />
+              Upgrade Required
+            </div>
+            <h2 className="font-display text-xl font-extrabold text-[#1d352a]">
+              Unlock {tool.shortTitle} with Pro or Business
+            </h2>
+            <p className="text-sm text-[#52685d] max-w-xl leading-relaxed">
+              Starter includes 3 daily Studio checks, DPI Checker, and Book Spine Calculator. Upgrade to Pro ({formatPlanPricing("pro", usage.pricingCurrency, false).displayPrice}/month, 500 checks) or Business ({formatPlanPricing("business", usage.pricingCurrency, false).displayPrice}/month, 1,000 checks) for ad-free access to all 8 commercial tools and +5 Green Coins per check.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href="/pricing"
+              className="inline-flex items-center justify-center h-10 rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white text-sm font-bold px-6 shadow-xs"
+            >
+              Upgrade Plan
+            </Link>
+            <Link
+              href="/tools"
+              className="inline-flex items-center justify-center h-10 rounded-full border border-[#cde0ca] bg-white hover:bg-[#f7faf5] text-[#1d352a] text-sm font-bold px-5"
+            >
+              Back to Tools
+            </Link>
+          </div>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="rounded-xl bg-[#fef2f2] border border-[#fecaca] px-4 py-3 text-xs text-[#991b1b] flex items-center gap-2">

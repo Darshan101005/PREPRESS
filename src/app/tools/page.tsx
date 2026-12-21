@@ -24,6 +24,8 @@ import {
   ToolCategory,
   ToolSlug,
 } from "@/lib/tools-catalog";
+import { usePrepress } from "@/context/prepress-context";
+import { Shimmer } from "@/components/ui/shimmer";
 
 function getToolIcon(slug: ToolSlug) {
   switch (slug) {
@@ -47,12 +49,15 @@ function getToolIcon(slug: ToolSlug) {
 }
 
 export default function ToolsHubPage() {
+  const { usage, siteSettings, settingsLoaded } = usePrepress();
   const [category, setCategory] = useState<"All" | ToolCategory>("All");
   const [query, setQuery] = useState("");
 
   const filteredTools = useMemo(() => {
     const q = query.trim().toLowerCase();
     return PREPRESS_TOOLS.filter((tool) => {
+      const cfg = siteSettings.tools[tool.slug];
+      if (cfg && !cfg.visible) return false;
       if (category !== "All" && tool.category !== category) return false;
       if (!q) return true;
       return (
@@ -63,7 +68,7 @@ export default function ToolsHubPage() {
         tool.highlights.some((h) => h.toLowerCase().includes(q))
       );
     });
-  }, [category, query]);
+  }, [category, query, siteSettings.tools]);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f7faf5] text-[#1d352a]">
@@ -79,7 +84,7 @@ export default function ToolsHubPage() {
             Dedicated Prepress Tools
           </h1>
           <p className="text-sm sm:text-base text-[#52685d] leading-relaxed">
-            Run focused commercial print checks and press conversions directly inside your browser — from RGB-to-CMYK soft-proofing and TAC ink heatmaps to packaging dielines, mirror bleed, booklet imposition, and 1:1 book cover templates.
+            Run focused commercial print checks and press conversions directly inside your browser, including RGB-to-CMYK soft-proofing, TAC ink heatmaps, packaging dielines, mirror bleed, booklet imposition, and 1:1 book cover templates.
           </p>
 
           <div className="pt-2 max-w-xl mx-auto">
@@ -119,7 +124,25 @@ export default function ToolsHubPage() {
         </section>
 
         <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredTools.map((tool) => (
+          {!settingsLoaded
+            ? Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl bg-white border border-[#dce7d8] p-6 space-y-4"
+                >
+                  <div className="flex justify-between">
+                    <Shimmer className="size-11 rounded-xl" />
+                    <Shimmer className="h-6 w-20 rounded-full" />
+                  </div>
+                  <Shimmer className="h-5 w-3/4" />
+                  <Shimmer className="h-4 w-full" />
+                  <Shimmer className="h-4 w-5/6" />
+                </div>
+              ))
+            : filteredTools.map((tool) => {
+            const cfg = siteSettings.tools[tool.slug];
+            const locked = Boolean(cfg?.proOnly) && usage.planTier === "free";
+            return (
             <Link
               key={tool.slug}
               href={`/tools/${tool.slug}`}
@@ -130,9 +153,17 @@ export default function ToolsHubPage() {
                   <div className="size-11 rounded-xl bg-[#f7faf5] border border-[#e2ece0] flex items-center justify-center group-hover:bg-[#fff7ed] group-hover:border-[#fed7aa] transition-colors">
                     {getToolIcon(tool.slug)}
                   </div>
-                  <span className="font-measure text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#f4f8f3] border border-[#dce7d8] text-[#3d5448]">
-                    {tool.badge}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {locked && (
+                      <span className="inline-flex items-center gap-1 font-measure text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#fff5eb] border border-[#fdba74] text-[#9a3412]">
+                        <Lock className="size-3" />
+                        Pro
+                      </span>
+                    )}
+                    <span className="font-measure text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#f4f8f3] border border-[#dce7d8] text-[#3d5448]">
+                      {tool.badge}
+                    </span>
+                  </div>
                 </div>
 
                 <div>
@@ -162,12 +193,13 @@ export default function ToolsHubPage() {
                   {tool.inputs} → <strong className="text-[#1d352a]">{tool.output}</strong>
                 </span>
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-[#ea580c] shrink-0 group-hover:translate-x-0.5 transition-transform">
-                  <span>Open</span>
+                  <span>{locked ? "Upgrade to Unlock" : "Open"}</span>
                   <ArrowRight className="size-3.5" />
                 </span>
               </div>
             </Link>
-          ))}
+            );
+          })}
         </section>
 
         {filteredTools.length === 0 && (
