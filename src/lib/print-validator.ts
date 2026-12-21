@@ -506,43 +506,64 @@ export function validatePrintConfiguration(
         fixLabel: "Switch to Single-Sided",
         fixPatch: { duplexMode: "single", duplex: false },
       });
-    } else if (settings.bindingId !== "none") {
-      const isPortrait = settings.orientation === "portrait";
-      const isSideBind = settings.bindingSide === "left" || settings.bindingSide === "right";
+    } else {
+      const middleBlanks = (report?.blankPages ?? []).filter(
+        (p) => p < totalPages && !deletedSet.has(p) && selectedRange.includes(p)
+      );
+      if (settings.overlays.removeBlankPages && middleBlanks.length > 0) {
+        warnings.push({
+          id: "duplex-blank-parity-shift",
+          severity: "warning",
+          scope: "duplex",
+          title: `Removing blank page ${middleBlanks.join(", ")} shifts duplex pairings`,
+          message: `Stripping blank page(s) ${middleBlanks.join(", ")} in Double-Sided mode shifts all following front/back page faces and mirrored binding gutters.`,
+          fixLabel: "Keep blank pages",
+          fixPatch: {
+            overlays: {
+              ...settings.overlays,
+              removeBlankPages: false,
+            },
+          },
+        });
+      }
+      if (settings.bindingId !== "none") {
+        const isPortrait = settings.orientation === "portrait";
+        const isSideBind = settings.bindingSide === "left" || settings.bindingSide === "right";
 
-      if (isPortrait && isSideBind && settings.duplexMode === "duplex-short") {
-        warnings.push({
-          id: "duplex-flip-upside-down",
-          severity: "warning",
-          scope: "duplex",
-          title: "Back pages will print UPSIDE DOWN",
-          message:
-            "Portrait pages bound on the left/right must use 'Flip on Long Edge' (2-Side L), not Short Edge.",
-          fixLabel: "Fix to Long Edge",
-          fixPatch: { duplexMode: "duplex-long", duplex: true },
-        });
-      } else if (isPortrait && settings.bindingSide === "top" && settings.duplexMode === "duplex-long") {
-        warnings.push({
-          id: "duplex-top-upside-down",
-          severity: "warning",
-          scope: "duplex",
-          title: "Top-bound portrait back pages will print UPSIDE DOWN",
-          message:
-            "Top-bound portrait flip pads must use 'Flip on Short Edge' (2-Side S).",
-          fixLabel: "Fix to Short Edge",
-          fixPatch: { duplexMode: "duplex-short", duplex: true },
-        });
-      } else if (!isPortrait && isSideBind && settings.duplexMode === "duplex-long") {
-        warnings.push({
-          id: "duplex-land-upside-down",
-          severity: "warning",
-          scope: "duplex",
-          title: "Landscape side-bound back pages will print UPSIDE DOWN",
-          message:
-            "On Landscape sheets, the left/right edge is the SHORT edge — switch to 'Flip on Short Edge' (2-Side S).",
-          fixLabel: "Fix to Short Edge",
-          fixPatch: { duplexMode: "duplex-short", duplex: true },
-        });
+        if (isPortrait && isSideBind && settings.duplexMode === "duplex-short") {
+          warnings.push({
+            id: "duplex-flip-upside-down",
+            severity: "warning",
+            scope: "duplex",
+            title: "Back pages will print UPSIDE DOWN",
+            message:
+              "Portrait pages bound on the left/right must use 'Flip on Long Edge' (2-Side L), not Short Edge.",
+            fixLabel: "Fix to Long Edge",
+            fixPatch: { duplexMode: "duplex-long", duplex: true },
+          });
+        } else if (isPortrait && settings.bindingSide === "top" && settings.duplexMode === "duplex-long") {
+          warnings.push({
+            id: "duplex-top-upside-down",
+            severity: "warning",
+            scope: "duplex",
+            title: "Top-bound portrait back pages will print UPSIDE DOWN",
+            message:
+              "Top-bound portrait flip pads must use 'Flip on Short Edge' (2-Side S).",
+            fixLabel: "Fix to Short Edge",
+            fixPatch: { duplexMode: "duplex-short", duplex: true },
+          });
+        } else if (!isPortrait && isSideBind && settings.duplexMode === "duplex-long") {
+          warnings.push({
+            id: "duplex-land-upside-down",
+            severity: "warning",
+            scope: "duplex",
+            title: "Landscape side-bound back pages will print UPSIDE DOWN",
+            message:
+              "On Landscape sheets, the left/right edge is the SHORT edge — switch to 'Flip on Short Edge' (2-Side S).",
+            fixLabel: "Fix to Short Edge",
+            fixPatch: { duplexMode: "duplex-short", duplex: true },
+          });
+        }
       }
     }
   }
@@ -596,6 +617,15 @@ export function validatePrintConfiguration(
   };
 }
 
+const DOCUMENT_WIDE_CATEGORIES = new Set([
+  "color",
+  "fonts",
+  "paper-size",
+  "packaging",
+  "ink",
+  "blank",
+]);
+
 export function getUnifiedPageStatus(
   page: AnalyzedPage,
   report: PreflightReport,
@@ -609,39 +639,37 @@ export function getUnifiedPageStatus(
     return { status: "blank", issueCount: 0, headline: `Page ${page.pageNumber} is blank` };
   }
 
-  const relevantReportIssues = report.issues.filter(
+  const pageScopedIssues = report.issues.filter(
     (iss) =>
       iss.severity !== "pass" &&
       iss.severity !== "tip" &&
-      (iss.affectedPages.length === 0 || iss.affectedPages.includes(page.pageNumber))
+      !DOCUMENT_WIDE_CATEGORIES.has(iss.category) &&
+      iss.affectedPages.includes(page.pageNumber)
   );
 
   const hasBlocker = validation.blockers.length > 0;
   const hasCriticalHit = page.hits.some((h) => h.severity === "critical");
-  const hasCriticalIssue = relevantReportIssues.some((i) => i.severity === "critical");
+  const hasCriticalIssue = pageScopedIssues.some((i) => i.severity === "critical");
   const hasWarnHit = page.hits.length > 0;
-  const hasWarnIssue = relevantReportIssues.some((i) => i.severity === "warning");
-  const hasConfigWarn = validation.warnings.length > 0;
+  const hasWarnIssue = pageScopedIssues.some((i) => i.severity === "warning");
 
   const totalCount =
     page.hits.length +
-    relevantReportIssues.length +
-    validation.blockers.length +
-    validation.warnings.length;
+    pageScopedIssues.length +
+    validation.blockers.length;
 
   if (hasBlocker || hasCriticalHit || hasCriticalIssue) {
     const firstTitle =
       validation.blockers[0]?.title ??
-      relevantReportIssues.find((i) => i.severity === "critical")?.title ??
+      pageScopedIssues.find((i) => i.severity === "critical")?.title ??
       page.hits[0]?.label ??
       `${totalCount} critical risk(s)`;
     return { status: "danger", issueCount: totalCount, headline: firstTitle };
   }
 
-  if (hasWarnHit || hasWarnIssue || hasConfigWarn) {
+  if (hasWarnHit || hasWarnIssue) {
     const firstTitle =
-      validation.warnings[0]?.title ??
-      relevantReportIssues[0]?.title ??
+      pageScopedIssues[0]?.title ??
       page.hits[0]?.label ??
       `${totalCount} warning(s)`;
     return { status: "warn", issueCount: totalCount, headline: firstTitle };

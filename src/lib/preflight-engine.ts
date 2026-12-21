@@ -13,6 +13,8 @@ import {
   probeDocxDimensionsMm,
   renderDocxToCanvases,
 } from "./docx-layout";
+import { analyzeCanvasCmyk, CmykCanvasStats } from "./cmyk-engine";
+import { inspectPdfDeep, PdfDeepInspectionResult } from "./pdf-deep-inspect";
 
 export type FileKind = "pdf" | "docx" | "image";
 export type IssueSeverity = "critical" | "warning" | "tip" | "pass";
@@ -30,7 +32,10 @@ export interface PreflightIssue {
     | "crop"
     | "ink"
     | "typography"
-    | "blank";
+    | "blank"
+    | "color"
+    | "fonts"
+    | "packaging";
   title: string;
   description: string;
   recommendation: string;
@@ -105,6 +110,8 @@ export interface PreflightReport {
   issues: PreflightIssue[];
   pages: AnalyzedPage[];
   photoMetrics?: PhotoMetrics;
+  pdfDeep?: PdfDeepInspectionResult;
+  cmykStats?: CmykCanvasStats;
   docxHtmlPreview?: string;
   detectedSourceSizeLabel: string;
   ecoImpact: {
@@ -388,6 +395,7 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
   const heavyInkPages: number[] = [];
   const microFontPages: number[] = [];
   const blankPages: number[] = [];
+  let firstCanvas: HTMLCanvasElement | null = null;
 
   for (let i = 1; i <= maxInspectPages; i++) {
     const page = await pdf.getPage(i);
@@ -411,6 +419,7 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
     }
+    if (i === 1) firstCanvas = canvas;
 
     let minFontPt: number | undefined;
     try {
@@ -480,9 +489,11 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
       severity: isCritical ? "critical" : "warning",
       category: "binding",
       title: `${binding.shortName} will punch or hide content`,
-      description: `Detected content inside the ${settings.bindingMarginMm} mm (${mmToCm(settings.bindingMarginMm)} cm) ${settings.bindingSide} binding margin on ${bindingRiskPages.length} page(s). ${
-        settings.duplexMode !== "single" ? "Double-sided mode alternates spine edges on even pages." : ""
-      }`,
+      description: `Detected content inside the ${settings.bindingMarginMm} mm (${mmToCm(settings.bindingMarginMm)} cm) ${
+        settings.duplexMode !== "single"
+          ? "inner binding margin (left on odd pages, mirrored right on even pages)"
+          : `${settings.bindingSide} binding margin`
+      } on ${bindingRiskPages.length} page(s).`,
       recommendation: `Shift content inward by ${settings.bindingMarginMm} mm or download the Auto-Fixed vector PDF.`,
       affectedPages: bindingRiskPages,
       autoFixable: true,
@@ -496,16 +507,19 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
       settings.printerProfileId === "custom"
         ? settings.customMarginsMm.bottom
         : printer.hardwareMarginMm.bottom;
+    const isCommercialPress = settings.printerProfileId === "commercial-offset";
     issues.push({
       id: "footer-page-number-clip",
       severity: "critical",
       category: "footer",
       title: "Bottom page numbers or footers risk clipping",
-      description: `Ink detected within the bottom ${bottomHw} mm (${mmToCm(bottomHw)} cm) feed-roller grip zone of ${printer.shortName}.`,
+      description: `Ink detected within the bottom ${bottomHw} mm (${mmToCm(bottomHw)} cm) ${
+        isCommercialPress ? "trim quiet zone" : "feed-roller grip zone"
+      } of ${printer.shortName}.`,
       recommendation: `Lift footers above ${Math.ceil(bottomHw + 4)} mm from the bottom trim edge or run Auto-Fix.`,
       affectedPages: footerRiskPages,
       autoFixable: true,
-      metricBadge: `${bottomHw} mm roller`,
+      metricBadge: isCommercialPress ? `${bottomHw} mm trim` : `${bottomHw} mm roller`,
     });
   }
 
@@ -573,6 +587,174 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
     });
   }
 
+  let pdfDeep: PdfDeepInspectionResult | undefined;
+  try {
+    pdfDeep = await inspectPdfDeep(
+      arrayBuffer,
+      pdf as unknown as Parameters<typeof inspectPdfDeep>[1],
+      pdfjs.OPS as unknown as Record<string, number>
+    );
+  } catch {
+    pdfDeep = undefined;
+  }
+
+  const isUncoatedOfficeStock =
+    settings.paperStockId === "70gsm" ||
+    settings.paperStockId === "80gsm" ||
+    settings.paperStockId === "100gsm";
+  const cmykProfileForStock =
+    settings.printerProfileId === "commercial-offset" || !isUncoatedOfficeStock
+      ? "fogra39"
+      : "fogra52-uncoated";
+  const cmykStats = firstCanvas
+    ? analyzeCanvasCmyk(firstCanvas, cmykProfileForStock, true)
+    : undefined;
+
+  if (pdfDeep) {
+    if (pdfDeep.hasRgbContent && !pdfDeep.hasCmykContent && settings.colorMode === "color") {
+      score -= 8;
+      issues.push({
+        id: "pdf-rgb-colorspace",
+        severity: "warning",
+        category: "color",
+        title: "RGB color space detected (not CMYK press-ready)",
+        description: `PDF uses RGB colors (${pdfDeep.colorSpacesFound.join(", ")}). Commercial presses convert RGB to CMYK automatically, dulling bright greens, blues, and oranges.`,
+        recommendation: "Inspect CMYK Soft-Proof in the toolbar or convert to DeviceCMYK in Tools > RGB to CMYK.",
+        affectedPages: pages.map((p) => p.pageNumber),
+        autoFixable: false,
+        metricBadge: "RGB → CMYK",
+      });
+    } else if (pdfDeep.hasRgbContent && !pdfDeep.hasCmykContent && settings.colorMode === "bw") {
+      issues.push({
+        id: "pdf-rgb-bw-mode",
+        severity: "tip",
+        category: "color",
+        title: "RGB source file set to B&W / Grayscale print",
+        description: `Source PDF contains RGB colors (${pdfDeep.colorSpacesFound.join(", ")}), which will be output as grayscale in your current B&W mode.`,
+        recommendation: "Convert to true Pure-K Grayscale via Tools > Pure K Converter for cleanest black text on commercial presses.",
+        affectedPages: [],
+        autoFixable: false,
+        metricBadge: "RGB → B&W",
+      });
+    }
+
+    if (pdfDeep.unembeddedFonts.length > 0) {
+      score -= 18;
+      const sampleNames = pdfDeep.unembeddedFonts
+        .slice(0, 3)
+        .map((f) => f.cleanName)
+        .join(", ");
+      issues.push({
+        id: "pdf-unembedded-fonts",
+        severity: "critical",
+        category: "fonts",
+        title: `${pdfDeep.unembeddedFonts.length} font(s) are not embedded`,
+        description: `Missing font binaries (${sampleNames}${pdfDeep.unembeddedFonts.length > 3 ? "…" : ""}) can cause print shop computers to substitute fonts and reflow lines.`,
+        recommendation: "Re-export with 'Embed all fonts' enabled (PDF/X-4) or flatten via Tools > RGB to CMYK.",
+        affectedPages: pages.map((p) => p.pageNumber),
+        autoFixable: false,
+        metricBadge: `${pdfDeep.unembeddedFonts.length} missing`,
+      });
+    }
+
+    if (pdfDeep.lowResImages.length > 0) {
+      const worstImg = pdfDeep.lowResImages.reduce((a, b) =>
+        a.effectiveDpi < b.effectiveDpi ? a : b
+      );
+      const isCrit = worstImg.effectiveDpi < 150;
+      score -= isCrit ? 16 : 9;
+      issues.push({
+        id: "pdf-low-effective-dpi",
+        severity: isCrit ? "critical" : "warning",
+        category: "resolution",
+        title: `${pdfDeep.lowResImages.length} embedded image(s) below 250 PPI (min ${worstImg.effectiveDpi} PPI)`,
+        description: `On page ${worstImg.pageNumber}, a ${worstImg.pixelWidth}×${worstImg.pixelHeight} px image prints at ${worstImg.printedWidthMm}×${worstImg.printedHeightMm} mm (${worstImg.effectiveDpi} effective PPI). Standard commercial print requires 300 PPI.`,
+        recommendation: "Replace with a higher-resolution original or inspect per-image PPI in Tools > DPI Checker.",
+        affectedPages: Array.from(new Set(pdfDeep.lowResImages.map((i) => i.pageNumber))),
+        autoFixable: false,
+        metricBadge: `${worstImg.effectiveDpi} PPI`,
+      });
+    }
+
+    if (pdfDeep.hairlinePages.length > 0) {
+      score -= 6;
+      issues.push({
+        id: "pdf-hairline-strokes",
+        severity: "warning",
+        category: "typography",
+        title: `Ultra-thin hairline stroke (< 0.25 pt) on ${pdfDeep.hairlinePages.length} page(s)`,
+        description: `Minimum stroke detected is ${pdfDeep.minStrokePt ?? 0} pt. Strokes below 0.25 pt can drop out or break up on offset plates.`,
+        recommendation: "Increase thin rules and borders to at least 0.25 pt (0.35 pt on uncoated/flexo).",
+        affectedPages: pdfDeep.hairlinePages,
+        autoFixable: false,
+        metricBadge: `${pdfDeep.minStrokePt ?? 0} pt`,
+      });
+    }
+
+    if (pdfDeep.duplicateSpotWarnings.length > 0) {
+      score -= 10;
+      issues.push({
+        id: "pdf-duplicate-spots",
+        severity: "warning",
+        category: "packaging",
+        title: "Duplicate Pantone / spot color names detected",
+        description: `Found conflicting spot plates (${pdfDeep.duplicateSpotWarnings.join("; ")}), which can trigger extra press plate charges.`,
+        recommendation: "Merge duplicate spot swatches to a single Pantone name before sending to press.",
+        affectedPages: [1],
+        autoFixable: false,
+        metricBadge: "Duplicate Spot",
+      });
+    }
+
+    if (pdfDeep.hasWhiteOverprintRisk) {
+      score -= 12;
+      issues.push({
+        id: "pdf-white-overprint",
+        severity: "critical",
+        category: "color",
+        title: "White overprint risk detected (white objects may vanish)",
+        description: "Overprint state is enabled alongside white fill/stroke operations. White set to overprint disappears completely on CMYK presses.",
+        recommendation: "Disable Overprint Fill/Stroke on white artwork unless using an intentional spot White Ink plate.",
+        affectedPages: [1],
+        autoFixable: false,
+        metricBadge: "Overprint",
+      });
+    }
+
+    if (
+      (settings.printerProfileId === "commercial-offset" || settings.includeBleedMarks) &&
+      pdfDeep.pagesMissingBleed.length > 0
+    ) {
+      score -= 12;
+      issues.push({
+        id: "pdf-missing-commercial-bleed",
+        severity: "warning",
+        category: "margin",
+        title: `Missing 3 mm commercial BleedBox on ${pdfDeep.pagesMissingBleed.length} page(s)`,
+        description: "PDF does not define a 3 mm bleed outside TrimBox. Full-bleed prints risk thin white slivers after guillotine trimming.",
+        recommendation: "Run Auto-Fix with Bleed & Trim Marks enabled or use Tools > Bleed & Crop Marks (Mirror Bleed).",
+        affectedPages: pdfDeep.pagesMissingBleed,
+        autoFixable: true,
+        metricBadge: "No 3 mm bleed",
+      });
+    }
+  }
+
+  if (cmykStats && cmykStats.overTacAreaPercent >= 1.5 && settings.colorMode === "color") {
+    score -= 8;
+    issues.push({
+      id: "pdf-tac-overload",
+      severity: "warning",
+      category: "ink",
+      title: `Total Ink Coverage (TAC) peaks at ${cmykStats.peakTacPercent}% (limit ${cmykStats.maxTacLimit}%)`,
+      description: `${cmykStats.overTacAreaPercent}% of page area exceeds the ${cmykStats.maxTacLimit}% TAC limit for this stock, risking smudging, paper curl, or set-off.`,
+      recommendation: "Inspect the TAC Heatmap overlay or convert with Tools > RGB to CMYK to clamp total ink safely.",
+      affectedPages: [1],
+      autoFixable: false,
+      metricBadge: `${cmykStats.peakTacPercent}% TAC`,
+    });
+  }
+
   if (heavyInkPages.length > 0) {
     score -= 6;
     issues.push({
@@ -626,6 +808,8 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
     verdict,
     issues,
     pages,
+    pdfDeep,
+    cmykStats,
     detectedSourceSizeLabel: firstPage
       ? `${firstPage.widthMm} × ${firstPage.heightMm} mm (${mmToCm(firstPage.widthMm)} × ${mmToCm(firstPage.heightMm)} cm)`
       : `${targetDims.widthMm} × ${targetDims.heightMm} mm`,
@@ -826,6 +1010,18 @@ async function analyzeDocxFile(file: File, settings: PrintSettings): Promise<Pre
   const verdict = score >= 85 ? "print-proof" : score >= 58 ? "needs-attention" : "high-risk";
   const sheetsAtRisk = issues.some((i) => i.severity !== "pass") ? totalPages : 0;
 
+  const isUncoatedDocxStock =
+    settings.paperStockId === "70gsm" ||
+    settings.paperStockId === "80gsm" ||
+    settings.paperStockId === "100gsm";
+  const docxCmykProfile =
+    settings.printerProfileId === "commercial-offset" || !isUncoatedDocxStock
+      ? "fogra39"
+      : "fogra52-uncoated";
+  const cmykStats = renderedPages[0]
+    ? analyzeCanvasCmyk(renderedPages[0].canvas, docxCmykProfile, true)
+    : undefined;
+
   return {
     fileName: file.name,
     fileSizeBytes: file.size,
@@ -840,6 +1036,7 @@ async function analyzeDocxFile(file: File, settings: PrintSettings): Promise<Pre
     verdict,
     issues,
     pages,
+    cmykStats,
     detectedSourceSizeLabel: `${widthMm} × ${heightMm} mm (Word ${parsed.orientation})`,
     ecoImpact: {
       sheetsAtRisk,
@@ -931,9 +1128,7 @@ async function analyzePhotoFile(file: File, settings: PrintSettings): Promise<Pr
 
   const dpiX = naturalWidth / widthInches;
   const dpiY = naturalHeight / heightInches;
-  const effectiveDpi = Math.round(
-    settings.photoFitMode === "fill-crop" ? Math.max(dpiX, dpiY) : Math.min(dpiX, dpiY)
-  );
+  const effectiveDpi = Math.round(Math.min(dpiX, dpiY));
 
   let recommendedPrintSizeId = "photo-4x6";
   if (Math.abs(aspectRatioImage - 4 / 3) < 0.1 || Math.abs(aspectRatioImage - 3 / 4) < 0.1) {
@@ -957,7 +1152,6 @@ async function analyzePhotoFile(file: File, settings: PrintSettings): Promise<Pr
   let score = 100;
 
   const targetDpi = Math.max(72, Math.min(1200, settings.photoTargetDpi || 300));
-  const warnFloor = Math.round(targetDpi * 0.78);
   const critFloor = Math.round(targetDpi * 0.5);
 
   if (effectiveDpi < critFloor) {
@@ -967,21 +1161,21 @@ async function analyzePhotoFile(file: File, settings: PrintSettings): Promise<Pr
       severity: "critical",
       category: "resolution",
       title: `Image resolution (${effectiveDpi} DPI) is well below your ${targetDpi} DPI target`,
-      description: `At ${targetPaper.shortName}, your ${naturalWidth} × ${naturalHeight} px image delivers ${effectiveDpi} DPI vs your selected ${targetDpi} DPI target.`,
+      description: `At ${targetPaper.shortName}, your ${naturalWidth} × ${naturalHeight} px image delivers ${effectiveDpi} effective DPI vs your selected ${targetDpi} DPI target.`,
       recommendation: "Lower Target DPI (e.g. 150–200 DPI for posters), pick a smaller print size, or upload a higher-res original.",
       affectedPages: [1],
       autoFixable: false,
       metricBadge: `${effectiveDpi} / ${targetDpi} DPI`,
     });
-  } else if (effectiveDpi < warnFloor) {
+  } else if (effectiveDpi < targetDpi) {
     score -= 14;
     issues.push({
       id: "photo-medium-dpi",
       severity: "warning",
       category: "resolution",
-      title: `Slightly under your ${targetDpi} DPI target (${effectiveDpi} DPI native)`,
-      description: `Your ${naturalWidth} × ${naturalHeight} px source will upscale moderately to reach ${targetDpi} DPI at ${targetPaper.shortName}.`,
-      recommendation: "Fine at normal viewing distance, or adjust Target DPI / print size to match native pixels.",
+      title: `Below your ${targetDpi} DPI target (${effectiveDpi} DPI effective)`,
+      description: `At ${targetPaper.shortName}, your ${naturalWidth} × ${naturalHeight} px source prints at ${effectiveDpi} effective DPI (limited by the shorter axis) and will upscale to reach ${targetDpi} DPI.`,
+      recommendation: "Acceptable for casual handheld viewing, or pick a smaller print size / higher-res photo for true 300 DPI sharpness.",
       affectedPages: [1],
       autoFixable: false,
       metricBadge: `${effectiveDpi} / ${targetDpi} DPI`,
@@ -1058,6 +1252,8 @@ async function analyzePhotoFile(file: File, settings: PrintSettings): Promise<Pr
   score = Math.max(18, Math.min(100, score));
   const verdict = score >= 84 ? "print-proof" : score >= 58 ? "needs-attention" : "high-risk";
 
+  const cmykStats = analyzeCanvasCmyk(canvas, "fogra39", true);
+
   return {
     fileName: file.name,
     fileSizeBytes: file.size,
@@ -1071,6 +1267,7 @@ async function analyzePhotoFile(file: File, settings: PrintSettings): Promise<Pr
     score,
     verdict,
     issues,
+    cmykStats,
     pages: [
       {
         pageNumber: 1,

@@ -33,7 +33,7 @@ export function getDefaultUsageState(): UsageState {
     dailyFreeLimit: DAILY_FREE_LIMIT,
     bonusCredits: 0,
     refillUnlocked: false,
-    greenCoins: 15,
+    greenCoins: 0,
     totalChecksLifetime: 0,
     totalSheetsSaved: 0,
     planTier: "free",
@@ -60,8 +60,6 @@ function normalizeUsageCredits(state: UsageState): UsageState {
   };
 }
 
-const LOCAL_DEV_COIN_SEED_KEY = "prepress_local_seed_1000_v1";
-
 export function loadUsageState(): UsageState {
   if (typeof window === "undefined") return getDefaultUsageState();
   const today = getTodayKey();
@@ -77,19 +75,6 @@ export function loadUsageState(): UsageState {
       merged.dailyChecksUsed = 0;
       merged.bonusCredits = 0;
       merged.refillUnlocked = false;
-    }
-
-    const isLocalhost =
-      window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
-    if (isLocalhost && !window.localStorage.getItem(LOCAL_DEV_COIN_SEED_KEY)) {
-      merged.greenCoins = Math.max(merged.greenCoins, 1000);
-      merged.dailyChecksUsed = 0;
-      merged.bonusCredits = 0;
-      merged.refillUnlocked = false;
-      const seeded = normalizeUsageCredits(merged);
-      window.localStorage.setItem(LOCAL_DEV_COIN_SEED_KEY, "1");
-      saveUsageState(seeded);
-      return seeded;
     }
 
     return normalizeUsageCredits(merged);

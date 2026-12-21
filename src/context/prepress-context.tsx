@@ -45,10 +45,13 @@ export type StudioViewTab = "simulator" | "book" | "desk" | "ruler" | "camera";
 const ANALYSIS_KEYS: (keyof PrintSettings)[] = [
   "mode",
   "paperSizeId",
+  "paperStockId",
   "orientation",
   "printerProfileId",
   "customMarginsMm",
   "scaleMode",
+  "colorMode",
+  "includeBleedMarks",
   "bindingId",
   "bindingSide",
   "bindingMarginMm",
@@ -111,6 +114,7 @@ interface PrepressContextValue {
   openPricingModal: () => void;
   openCookieModal: () => void;
   setPlanTierPreview: (tier: PlanTier) => void;
+  consumeToolQuota: (sheetsAtRisk?: number) => boolean;
 }
 
 const PrepressContext = createContext<PrepressContextValue | null>(null);
@@ -118,6 +122,10 @@ const PrepressContext = createContext<PrepressContextValue | null>(null);
 export function PrepressProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [settings, setSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
+  const settingsRef = useRef<PrintSettings>(settings);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
   const [activeFile, setActiveFile] = useState<File | null>(null);
   const [report, setReport] = useState<PreflightReport | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -133,6 +141,10 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
   const analysisSeqRef = useRef<number>(0);
 
   const [usage, setUsage] = useState<UsageState>(getDefaultUsageState);
+  const usageRef = useRef<UsageState>(usage);
+  useEffect(() => {
+    usageRef.current = usage;
+  }, [usage]);
   const [hydrated, setHydrated] = useState(false);
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [ecoOpen, setEcoOpen] = useState(false);
@@ -217,30 +229,30 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
   const updateSettings = useCallback(
     (patch: Partial<PrintSettings>) => {
       const needsReanalysis = ANALYSIS_KEYS.some((k) => patch[k] !== undefined);
-      setSettings((prev) => {
-        pushHistory({ settings: prev, selectedFixPages, deletedPages, activePresetId });
-        const merged: PrintSettings = { ...prev, ...patch };
-        if (patch.duplexMode !== undefined) {
-          merged.duplex = patch.duplexMode !== "single";
+      const prev = settingsRef.current;
+      pushHistory({ settings: prev, selectedFixPages, deletedPages, activePresetId });
+      const merged: PrintSettings = { ...prev, ...patch };
+      if (patch.duplexMode !== undefined) {
+        merged.duplex = patch.duplexMode !== "single";
+      }
+      if (patch.colorMode !== undefined) {
+        merged.grayscalePreview = patch.colorMode === "bw";
+        if (patch.costConfig === undefined) {
+          merged.costConfig = {
+            ...merged.costConfig,
+            colorMixMode: patch.colorMode === "bw" ? "all-bw" : "all-color",
+          };
         }
-        if (patch.colorMode !== undefined) {
-          merged.grayscalePreview = patch.colorMode === "bw";
-          if (patch.costConfig === undefined) {
-            merged.costConfig = {
-              ...merged.costConfig,
-              colorMixMode: patch.colorMode === "bw" ? "all-bw" : "all-color",
-            };
-          }
-        }
-        if (patch.bindingId !== undefined && patch.bindingMarginMm === undefined) {
-          const bSpec = getBindingSpec(patch.bindingId);
-          merged.bindingMarginMm = bSpec.gutterMm || 15;
-        }
-        if (activeFile && needsReanalysis) {
-          void runAnalysisForFile(activeFile, merged, false, false);
-        }
-        return merged;
-      });
+      }
+      if (patch.bindingId !== undefined && patch.bindingMarginMm === undefined) {
+        const bSpec = getBindingSpec(patch.bindingId);
+        merged.bindingMarginMm = bSpec.gutterMm || 15;
+      }
+      settingsRef.current = merged;
+      setSettings(merged);
+      if (activeFile && needsReanalysis) {
+        void runAnalysisForFile(activeFile, merged, false, false);
+      }
     },
     [activeFile, activePresetId, deletedPages, pushHistory, runAnalysisForFile, selectedFixPages]
   );
@@ -643,6 +655,28 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
     showToast("Signed out cleanly.");
   }, [showToast]);
 
+  const consumeToolQuota = useCallback(
+    (sheetsAtRisk = 1): boolean => {
+      const latest = loadUsageState();
+      const rem = getRemainingChecks(latest);
+      if (rem <= 0) {
+        setUsage(latest);
+        setUnlockOpen(true);
+        return false;
+      }
+      const next = consumeCheckAndReward(latest, {
+        sheetsAtRisk,
+        greenCoinsReward: GREEN_COINS_PER_CHECK,
+      });
+      setUsage(next);
+      showToast(
+        `Check started (${getRemainingChecks(next)}/${next.dailyFreeLimit} left · +${GREEN_COINS_PER_CHECK} Green Coins).`
+      );
+      return true;
+    },
+    [showToast]
+  );
+
   const setPlanTierPreview = useCallback(
     (tier: PlanTier) => {
       setUsage((prev) => {
@@ -705,6 +739,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         openPricingModal: () => setPricingOpen(true),
         openCookieModal: () => setCookieOpen(true),
         setPlanTierPreview,
+        consumeToolQuota,
       }}
     >
       {children}

@@ -1,4 +1,4 @@
-import { PDFDocument, PDFFont, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, PDFFont, StandardFonts, cmyk, rgb } from "pdf-lib";
 import {
   buildPrintShopInstructions,
   computePageZonesMm,
@@ -39,8 +39,8 @@ function drawCropMarks(
 ) {
   const markLen = mmToPt(4.5);
   const offset = mmToPt(1.5);
-  const color = rgb(0.15, 0.15, 0.15);
-  const thickness = 0.5;
+  const color = cmyk(1, 1, 1, 1);
+  const thickness = 0.35;
   const corners = [
     { x: bleedPt, y: bleedPt, dx: -1, dy: -1 },
     { x: bleedPt + trimW, y: bleedPt, dx: 1, dy: -1 },
@@ -165,6 +165,7 @@ async function autoFixPdf(
 
   let fixedCount = 0;
   let keptOriginalCount = 0;
+  const appliedScalesPct: number[] = [];
 
   for (let i = 0; i < keptIndices.length; i++) {
     const srcIndex = keptIndices[i];
@@ -183,6 +184,17 @@ async function autoFixPdf(
     const [embedded] = await outDoc.embedPages([srcPages[srcIndex]]);
     const zones = computePageZonesMm(settings, outPageNum);
     const outPage = outDoc.addPage([trimW + bleedPt * 2, trimH + bleedPt * 2]);
+    outPage.setMediaBox(0, 0, trimW + bleedPt * 2, trimH + bleedPt * 2);
+    outPage.setTrimBox(bleedPt, bleedPt, trimW, trimH);
+    if (settings.includeBleedMarks) {
+      const innerBleedPt = mmToPt(3);
+      outPage.setBleedBox(
+        bleedPt - innerBleedPt,
+        bleedPt - innerBleedPt,
+        trimW + innerBleedPt * 2,
+        trimH + innerBleedPt * 2
+      );
+    }
 
     const padLeft = mmToPt(
       Math.max(
@@ -208,6 +220,7 @@ async function autoFixPdf(
     const safeH = Math.max(72, trimH - padTop - padBottom);
 
     const scale = Math.min(1, safeW / embedded.width, safeH / embedded.height);
+    appliedScalesPct.push(Math.round(scale * 100));
     const drawW = embedded.width * scale;
     const drawH = embedded.height * scale;
 
@@ -244,25 +257,39 @@ async function autoFixPdf(
   const savedBytes = await outDoc.save();
   const blob = new Blob([new Uint8Array(savedBytes)], { type: "application/pdf" });
 
+  const minScalePct = appliedScalesPct.length > 0 ? Math.min(...appliedScalesPct) : 100;
+  const maxScalePct = appliedScalesPct.length > 0 ? Math.max(...appliedScalesPct) : 100;
+  const scaleLabel =
+    minScalePct === 100 && maxScalePct === 100
+      ? "Scale: 100% actual size preserved inside safe margins."
+      : minScalePct === maxScalePct
+        ? `Scale: Rescaled content to ${minScalePct}% to fit ${targetPaper.shortName} safe margins.`
+        : `Scale: Rescaled pages between ${minScalePct}% and ${maxScalePct}% to fit ${targetPaper.shortName} safe margins.`;
+
   const adjustmentsSummary = [
     keptOriginalCount > 0
       ? `Auto-Fixed ${fixedCount} selected page(s) to ${targetPaper.shortName} and kept ${keptOriginalCount} page(s) untouched.`
       : `Standardized ${fixedCount} vector page(s) to ${targetPaper.shortName} (${targetDims.widthMm} × ${targetDims.heightMm} mm).`,
+    scaleLabel,
     `Lifted content clear of ${printer.shortName} non-printable edges and bottom roller clip band.`,
     binding.visualType !== "none"
       ? `Protected ${settings.bindingMarginMm} mm ${binding.shortName} gutter on ${settings.bindingSide} edge${
           settings.duplexMode !== "single" ? " (mirrored odd/even duplex)" : ""
         }.`
       : "Centered cleanly with balanced four-side safe print margins.",
+    settings.includeBleedMarks
+      ? "Crop marks: Included (6 mm commercial press bleed apron + 3 mm BleedBox)."
+      : "Crop marks: Not added (trim-only output).",
   ];
   if (deletedSet.size > 0) {
     adjustmentsSummary.push(`Removed ${deletedSet.size} user-deleted page(s).`);
   }
   if (blankSet.size > 0) {
-    adjustmentsSummary.push(`Stripped ${blankSet.size} accidental blank page(s) to save paper.`);
-  }
-  if (settings.includeBleedMarks) {
-    adjustmentsSummary.push("Added 6 mm commercial press bleed apron with hairline trim marks.");
+    adjustmentsSummary.push(
+      `Stripped ${blankSet.size} blank page(s) (${Array.from(blankSet).join(", ")}) to save paper${
+        settings.duplexMode !== "single" ? " — verify front/back duplex pairings" : ""
+      }.`
+    );
   }
 
   return {
