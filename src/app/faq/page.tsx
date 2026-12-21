@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Lock, Search, X } from "lucide-react";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { usePrepress } from "@/context/prepress-context";
 import {
   Accordion,
   AccordionContent,
@@ -99,7 +100,7 @@ const FAQ_ITEMS: FaqItem[] = [
     category: "Margins & Printers",
     question: "How does Prepress catch and remove accidental blank pages?",
     answer:
-      "Prepress scans pixel ink coverage across every page of your PDF or Word file. Stray empty pages (often created by hidden Word section breaks) are flagged in the bottom page strip and automatically removed during Auto-Fix when 'Strip blank pages in Auto-Fix' is enabled — saving print-shop charges and keeping double-sided spreads aligned.",
+      "Prepress scans pixel ink coverage across every page of your PDF or Word file. Stray empty pages (often created by hidden Word section breaks) are flagged in the bottom page strip and can be removed during Auto-Fix when 'Strip blank pages in Auto-Fix' is enabled, saving print-shop charges and keeping double-sided spreads aligned.",
     tags: ["blank page", "empty", "remove", "strip", "word", "duplex"],
   },
   {
@@ -201,28 +202,43 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     id: "free-tier-and-coins",
     category: "Plans & Coins",
-    question: "How do free daily runs, Green Coins, and sponsor spots work?",
+    question: "How do Starter checks, Green Coins, and paid plans work?",
     answer:
-      "Starter is free forever with 3 fresh preflight and Auto-Fix runs every day. Every file check earns +3 Green Coins in your wallet. Collect 15 Green Coins and redeem them anytime for +1 extra run (or watch a quick 5-second sponsor spot), or upgrade to Pro or Business for unlimited runs.",
-    tags: ["free", "daily", "coins", "green coins", "ads", "sponsor", "pricing"],
+      "Starter is free with verified daily checks and earns Green Coins on every verified document or photo. Collect enough Green Coins and redeem them anytime for an extra preflight check, or upgrade to Pro (500 checks/month) or Business (1,000 checks/month) for an ad-free workspace, higher coin rewards, and all 8 commercial tools unlocked.",
+    tags: ["free", "daily", "coins", "green coins", "pro", "business", "pricing"],
   },
   {
     id: "shop-cost-card",
     category: "Plans & Coins",
     question: "How accurate is the Print Shop Cost Estimator and Counter Card?",
     answer:
-      "You can edit the per-page B&W rate, Color rate, binding fee, and currency (USD, INR, EUR, GBP) directly inside Studio or the Footer. Prepress calculates exact physical sheets (factoring in duplex, imposition, and removed blank pages) and builds a copyable Print Shop Counter Card you can show or message directly to your print shop operator.",
+      "You can edit per-page B&W rate, Color rate, binding fee, and currency (INR, USD, EUR, GBP) directly inside Studio's Print Cost Calculator. Prepress calculates exact physical sheets (factoring in duplex, imposition, and removed blank pages) and builds a copyable Print Shop Counter Card you can share directly with your print shop operator.",
     tags: ["cost", "price", "currency", "inr", "usd", "print shop", "counter card"],
   },
 ];
 
 export default function FaqPage() {
+  const { siteSettings } = usePrepress();
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<(typeof CATEGORIES)[number]>("All");
+  const [openIds, setOpenIds] = useState<string[]>(["privacy-upload"]);
+
+  const resolvedFaqs = useMemo(() => {
+    const p = siteSettings.pricing;
+    const c = siteSettings.coins;
+    return FAQ_ITEMS.map((item) =>
+      item.id === "free-tier-and-coins"
+        ? {
+            ...item,
+            answer: `Starter is free with ${p.starterDailyChecks} verified checks every day and earns +${c.freePerCheck} Green Coins on every check. Collect ${c.redeemCost} Green Coins and redeem them anytime for +1 extra check, or upgrade to Pro (${p.proMonthlyChecks.toLocaleString()} checks/month) or Business (${p.businessMonthlyChecks.toLocaleString()} checks/month) for an ad-free workspace, +${c.paidPerCheck} coins per check, and all 8 commercial Prepress tools unlocked.`,
+          }
+        : item
+    );
+  }, [siteSettings.coins, siteSettings.pricing]);
 
   const filteredFaqs = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return FAQ_ITEMS.filter((item) => {
+    return resolvedFaqs.filter((item) => {
       const catMatch = selectedCategory === "All" || item.category === selectedCategory;
       if (!catMatch) return false;
       if (!q) return true;
@@ -233,7 +249,7 @@ export default function FaqPage() {
         item.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [query, selectedCategory]);
+  }, [query, selectedCategory, resolvedFaqs]);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f7faf5] text-[#1d352a]">
@@ -343,7 +359,11 @@ export default function FaqPage() {
             </div>
           ) : (
             <div className="rounded-3xl bg-white border border-[#dce7d8] p-6 sm:p-8 shadow-2xs">
-              <Accordion defaultValue={[filteredFaqs[0].id]} className="w-full">
+              <Accordion
+                value={openIds}
+                onValueChange={(next) => setOpenIds(next as string[])}
+                className="w-full"
+              >
                 {filteredFaqs.map((item) => (
                   <AccordionItem key={item.id} value={item.id}>
                     <AccordionTrigger className="text-left text-base font-bold text-[#1d352a] py-4 gap-4">

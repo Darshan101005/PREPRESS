@@ -2,67 +2,100 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  Check,
-  Lock,
-  Rocket,
-  ShieldCheck,
-} from "lucide-react";
-import { usePrepress } from "@/context/prepress-context";
+import { AlertTriangle, Check, Lock, Minus, Rocket, ShieldCheck } from "lucide-react";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
-import { GoldCoin3D } from "@/components/brand-assets";
+import { usePrepress } from "@/context/prepress-context";
 import { Button } from "@/components/ui/button";
-
-const COMPARISON_ROWS = [
-  { feature: "100% Browser-local document privacy", free: true, pro: true, business: true },
-  { feature: "Daily preflight & Auto-Fix quota", free: "3 / day", pro: "Unlimited", business: "Unlimited" },
-  { feature: "5 Studio Views (2D, 3D Book, 3D Desk, 1:1, Camera)", free: true, pro: true, business: true },
-  { feature: "8 Printer Profiles + Custom mm Margins", free: true, pro: true, business: true },
-  { feature: "Paper Stock gsm (70–260 gsm) & Spine Thickness", free: true, pro: true, business: true },
-  { feature: "Spiral, Soft, Hardbind & Booklet Auto-Fix", free: true, pro: true, business: true },
-  { feature: "Automatic blank-page detection & removal", free: true, pro: true, business: true },
-  { feature: "Dedicated Photo Lab Crop Pan & Color Studio", free: true, pro: true, business: true },
-  { feature: "8-Up 300 DPI 4×6 Passport Photo Sheets", free: false, pro: true, business: true },
-  { feature: "Commercial 6 mm Bleed & Hairline Crop Marks", free: false, pro: false, business: true },
-  { feature: "Ad-free studio workspace", free: false, pro: true, business: true },
-  { feature: "Green Coins multiplier", free: "1x", pro: "2x", business: "3x" },
-  { feature: "Print Shop Counter Instruction Cards", free: true, pro: true, business: "Multi-seat" },
-];
+import { Shimmer } from "@/components/ui/shimmer";
+import { PLAN_SPECS } from "@/lib/plans";
+import { computePlanPricing } from "@/lib/site-settings-types";
 
 export default function PricingPage() {
-  const { usage, setPlanTierPreview, showToast } = usePrepress();
-  const [annual, setAnnual] = useState(true);
+  const { usage, hydrated, siteSettings, settingsLoaded, showToast } = usePrepress();
+  const [annual, setAnnual] = useState(false);
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
-  const [checkoutBanner, setCheckoutBanner] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ type: "ok" | "warn"; text: string } | null>(null);
 
-  const handleCheckout = async (plan: "student" | "printshop") => {
+  const ready = hydrated && settingsLoaded;
+  const currency = usage.pricingCurrency;
+  const p = siteSettings.pricing;
+  const c = siteSettings.coins;
+  const dodoEnabled = siteSettings.payments.dodo.enabled;
+
+  const starterPricing = computePlanPricing("free", currency, p);
+  const proPricing = computePlanPricing("pro", currency, p);
+  const bizPricing = computePlanPricing("business", currency, p);
+  const maxYearlyDiscount = Math.max(proPricing.discountPercent, bizPricing.discountPercent);
+  const yearlyBadgeLabel =
+    proPricing.discountPercent === bizPricing.discountPercent
+      ? `Save ${proPricing.discountPercent}%`
+      : `Up to ${maxYearlyDiscount}% off`;
+
+  const handleCheckout = async (plan: "pro" | "business") => {
+    const disabledNotice = (siteSettings.payments.disabledMessage || "").trim();
+    if (!dodoEnabled) {
+      if (disabledNotice) {
+        setBanner({ type: "warn", text: disabledNotice });
+      }
+      return;
+    }
     setLoadingPlan(plan);
-    setCheckoutBanner(null);
+    setBanner(null);
     try {
       const res = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan }),
+        body: JSON.stringify({ plan, billing: annual ? "yearly" : "monthly" }),
       });
       const data = await res.json();
       if (data.mode === "live" && data.checkoutUrl) {
         window.location.href = data.checkoutUrl;
         return;
       }
-      setPlanTierPreview(plan);
-      setCheckoutBanner(
-        data.message || "Preview plan activated locally for this session."
-      );
+      const nextMsg = String(data.error || data.message || disabledNotice || "").trim();
+      if (nextMsg) {
+        setBanner({
+          type: "warn",
+          text: nextMsg,
+        });
+      }
     } catch {
-      showToast("Could not connect to checkout right now.");
+      showToast("Unable to start checkout right now.");
     } finally {
       setLoadingPlan(null);
     }
   };
 
-  const proPrice = annual ? "$3.75" : "$4.99";
-  const businessPrice = annual ? "$14.25" : "$19";
+  const comparisonRows = [
+    { feature: "Browser-Private Local Processing", free: true, pro: true, business: true },
+    {
+      feature: "Included Preflight Checks",
+      free: `${p.starterDailyChecks} / day`,
+      pro: `${p.proMonthlyChecks.toLocaleString()} / month`,
+      business: `${p.businessMonthlyChecks.toLocaleString()} / month`,
+    },
+    {
+      feature: "Green Coins Earned per Check",
+      free: `+${c.freePerCheck} coins`,
+      pro: `+${c.paidPerCheck} coins`,
+      business: `+${c.paidPerCheck} coins`,
+    },
+    {
+      feature: `Redeem ${c.redeemCost} Green Coins for +1 Extra Check`,
+      free: true,
+      pro: true,
+      business: true,
+    },
+    { feature: "Ad-Free Workspace Everywhere", free: false, pro: true, business: true },
+    {
+      feature: "Document & Photo Lab Studio (2D, 3D Book, 3D Desk, 1:1 Ruler)",
+      free: true,
+      pro: true,
+      business: true,
+    },
+    { feature: "8 Printer Profiles + Custom mm Margins", free: true, pro: true, business: true },
+    { feature: "All Commercial Prepress Tools Unlocked", free: false, pro: true, business: true },
+  ];
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f7faf5] text-[#1d352a]">
@@ -70,15 +103,18 @@ export default function PricingPage() {
 
       <main className="flex-1">
         <section className="max-w-[1360px] mx-auto px-5 sm:px-8 pt-12 pb-10 sm:pt-16">
-          <div className="max-w-3xl mx-auto text-center space-y-4">
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold tracking-[-0.035em] leading-[1.04] text-[#1d352a]">
-              Simple, transparent print-proof plans.
+          <div className="max-w-2xl mx-auto text-center space-y-4">
+            <span className="font-measure text-xs font-bold uppercase tracking-wider text-[#ea580c]">
+              TRANSPARENT PLANS
+            </span>
+            <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-[-0.035em] leading-[1.06] text-[#1d352a]">
+              Simple plans built for everyday print checks and commercial shops.
             </h1>
-            <p className="text-base sm:text-lg text-[#52685d] max-w-2xl mx-auto leading-relaxed">
-              Every tier processes documents 100% inside your browser. Upgrade anytime or stay free forever using daily runs, Green Coins, and sponsor spots.
+            <p className="text-base text-[#52685d] leading-relaxed">
+              Start free with {p.starterDailyChecks} verified checks per day. Upgrade to Pro or Business for ad-free commercial prepress, up to {p.businessMonthlyChecks.toLocaleString()} monthly checks, +{c.paidPerCheck} Green Coins per check, and full tool access.
             </p>
 
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#e2e8f0] p-1.5 shadow-xs mt-2">
+            <div className="inline-flex items-center gap-1 rounded-full bg-white border border-[#dce7d8] p-1.5 shadow-xs mt-2">
               <button
                 type="button"
                 onClick={() => setAnnual(false)}
@@ -98,77 +134,91 @@ export default function PricingPage() {
                 <span>Yearly</span>
                 <span
                   className={`font-measure text-[11px] px-2 py-0.5 rounded-full font-bold transition-colors ${
-                    annual
-                      ? "bg-white/20 text-white"
-                      : "bg-[#ffedd5] text-[#9a3412]"
+                    annual ? "bg-white/20 text-white" : "bg-[#ffedd5] text-[#9a3412]"
                   }`}
                 >
-                  -25%
+                  {yearlyBadgeLabel}
                 </span>
               </button>
             </div>
           </div>
 
-          {checkoutBanner && (
-            <div className="max-w-3xl mx-auto mt-6 rounded-xl bg-[#ecfdf3] border border-[#bbf7d0] px-4 py-3 text-xs sm:text-sm text-[#166534] flex items-center gap-2.5">
-              <ShieldCheck className="size-4 text-[#16a34a] shrink-0" />
-              <span>{checkoutBanner}</span>
+          {!dodoEnabled && ready && siteSettings.payments.disabledMessage.trim() && (
+            <div className="max-w-3xl mx-auto mt-6 rounded-xl bg-[#fff5eb] border border-[#fdba74] px-4 py-3 text-xs sm:text-sm text-[#9a3412] flex items-center gap-2.5">
+              <AlertTriangle className="size-4 text-[#ea580c] shrink-0" />
+              <span>{siteSettings.payments.disabledMessage.trim()}</span>
+            </div>
+          )}
+
+          {banner && banner.text.trim() && (
+            <div
+              className={`max-w-3xl mx-auto mt-4 rounded-xl border px-4 py-3 text-xs sm:text-sm flex items-center gap-2.5 ${
+                banner.type === "ok"
+                  ? "bg-[#ecfdf3] border-[#bbf7d0] text-[#166534]"
+                  : "bg-[#fff5eb] border-[#fdba74] text-[#9a3412]"
+              }`}
+            >
+              <ShieldCheck className="size-4 shrink-0" />
+              <span>{banner.text}</span>
             </div>
           )}
         </section>
 
         <section className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-20">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-7 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
             <div className="rounded-3xl bg-white border border-[#e2e8f0] p-8 flex flex-col justify-between shadow-[0_6px_24px_rgba(15,23,42,0.03)]">
               <div>
                 <span className="font-measure text-[11px] font-bold uppercase tracking-wider text-[#64748b] bg-[#f1f5f9] px-2.5 py-1 rounded-full inline-block">
                   Starter
                 </span>
-
                 <div className="mt-4">
                   <h2 className="font-display text-2xl font-extrabold text-[#1d352a]">Starter</h2>
                   <p className="text-sm text-[#52685d] mt-1.5 leading-relaxed">
-                    For everyday college assignments, resumes, and home inkjet checks.
+                    {PLAN_SPECS.free.tagline}
                   </p>
                 </div>
 
                 <div className="mt-6 flex items-baseline gap-1.5">
-                  <span className="font-display text-5xl font-extrabold tracking-tight text-[#1d352a]">
-                    $0
-                  </span>
-                  <span className="text-sm text-[#64748b]">/ forever</span>
+                  {!ready ? (
+                    <Shimmer className="h-10 w-24" />
+                  ) : (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                        {starterPricing.monthlyDisplay}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ {annual ? "year" : "month"}</span>
+                    </>
+                  )}
                 </div>
+                <div className="text-xs text-[#64748b] mt-1">No credit card required</div>
 
                 <ul className="mt-6 pt-6 border-t border-[#edf2f7] space-y-3 text-sm text-[#334155]">
                   <li className="flex items-start gap-2.5">
                     <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>3 fresh preflight & Auto-Fix runs daily</span>
+                    <span>{p.starterDailyChecks} verified checks per day</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>3D Bound Book, WebGL 3D Desk & 1:1 Scale</span>
+                    <span>Earn +{c.freePerCheck} Green Coins per check, redeem {c.redeemCost} for +1 check</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Earn Green Coins + unlock extra runs via ads</span>
+                    <span>Document &amp; Photo Lab Studio + DPI Checker &amp; Spine Calculator</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>All 8 printer profiles + Custom mm margins</span>
+                    <span>All 8 printer profiles + Custom mm margins (ad-supported)</span>
                   </li>
                 </ul>
               </div>
 
               <div className="mt-8 pt-2">
-                <Button
-                  size="lg"
-                  variant="outline"
-                  disabled={usage.planTier === "free"}
-                  onClick={() => setPlanTierPreview("free")}
-                  className="w-full h-12 rounded-full border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] text-[#475569] font-bold pressable"
+                <Link
+                  href="/studio"
+                  className="w-full h-12 rounded-full border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] text-[#475569] font-bold text-sm flex items-center justify-center transition-colors"
                 >
-                  {usage.planTier === "free" ? "Current Plan" : "Switch to Starter"}
-                </Button>
+                  Start Free
+                </Link>
               </div>
             </div>
 
@@ -182,44 +232,68 @@ export default function PricingPage() {
               <div>
                 <span
                   className={`font-measure text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full inline-block transition-colors ${
-                    annual
-                      ? "bg-[#fff5eb] text-[#9a3412]"
-                      : "bg-[#ecfdf3] text-[#15803d]"
+                    annual ? "bg-[#fff5eb] text-[#9a3412]" : "bg-[#ecfdf3] text-[#15803d]"
                   }`}
                 >
                   Most Popular
                 </span>
-
                 <div className="mt-4">
                   <h2 className="font-display text-2xl font-extrabold text-[#1d352a]">Pro</h2>
                   <p className="text-sm text-[#52685d] mt-1.5 leading-relaxed">
-                    Unlimited theses, lab manuals, portfolios, and 300 DPI photo albums.
+                    {PLAN_SPECS.pro.tagline}
                   </p>
                 </div>
 
-                <div className="mt-6 flex items-baseline gap-1.5">
-                  <span className="font-display text-5xl font-extrabold tracking-tight text-[#1d352a]">
-                    {proPrice}
-                  </span>
-                  <span className="text-sm text-[#64748b]">/ month</span>
+                <div className="mt-6 flex items-baseline gap-2 flex-wrap">
+                  {!ready ? (
+                    <Shimmer className="h-10 w-28" />
+                  ) : annual ? (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                        {proPricing.yearlyTotalDisplay}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ year</span>
+                      {proPricing.discountPercent > 0 && (
+                        <span className="font-measure text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#fff5eb] border border-[#fdba74] text-[#9a3412]">
+                          Save {proPricing.discountPercent}%
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                        {proPricing.monthlyDisplay}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ month</span>
+                    </>
+                  )}
+                </div>
+                <div className="text-xs text-[#64748b] mt-1.5 font-measure">
+                  {!ready ? (
+                    <Shimmer className="h-3.5 w-44" />
+                  ) : annual ? (
+                    `${proPricing.yearlyPerMonthDisplay} / month · One-time payment · No autopay`
+                  ) : (
+                    `One-time monthly payment in ${currency} · No autopay`
+                  )}
                 </div>
 
                 <ul className="mt-6 pt-6 border-t border-[#edf2f7] space-y-3 text-sm text-[#334155]">
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Unlimited PDF, Word (.docx) & Photo runs</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>{p.proMonthlyChecks.toLocaleString()} checks per month across Studio &amp; all tools</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>8-Up 300 DPI 4×6 Passport Photo Sheet export</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>Zero advertisements anywhere on the platform</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Spiral, Soft-Bind & University Thesis Auto-Fix</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>Earn +{c.paidPerCheck} Green Coins per check, redeem {c.redeemCost} for +1 check</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Zero sponsor ads + 2x Green Coins rewards</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>All commercial Prepress tools unlocked</span>
                   </li>
                 </ul>
               </div>
@@ -228,8 +302,8 @@ export default function PricingPage() {
                 <Button
                   size="lg"
                   variant="outline"
-                  disabled={loadingPlan === "student" || usage.planTier === "student"}
-                  onClick={() => void handleCheckout("student")}
+                  disabled={!ready || !dodoEnabled || loadingPlan === "pro" || usage.planTier === "pro"}
+                  onClick={() => void handleCheckout("pro")}
                   className={`w-full h-12 rounded-full border-[#cbd5e1] bg-white text-[#1d352a] font-bold gap-2 transition-colors duration-200 pressable ${
                     annual
                       ? "group-hover:bg-[#ea580c] group-hover:text-white group-hover:border-[#ea580c] hover:bg-[#f97316] hover:text-white hover:border-[#f97316]"
@@ -238,11 +312,13 @@ export default function PricingPage() {
                 >
                   <Rocket className="size-4" />
                   <span>
-                    {usage.planTier === "student"
+                    {usage.planTier === "pro"
                       ? "Active Plan"
-                      : loadingPlan === "student"
-                        ? "Preparing checkout..."
-                        : "Upgrade to Pro"}
+                      : !dodoEnabled
+                        ? "Checkout Paused"
+                        : loadingPlan === "pro"
+                          ? "Preparing checkout..."
+                          : "Upgrade to Pro"}
                   </span>
                 </Button>
               </div>
@@ -259,37 +335,63 @@ export default function PricingPage() {
                 <span className="font-measure text-[11px] font-bold uppercase tracking-wider text-[#64748b] bg-[#f1f5f9] px-2.5 py-1 rounded-full inline-block">
                   Business
                 </span>
-
                 <div className="mt-4">
                   <h2 className="font-display text-2xl font-extrabold text-[#1d352a]">Business</h2>
                   <p className="text-sm text-[#52685d] mt-1.5 leading-relaxed">
-                    Commercial press precision for copy centers, print shops, and photo labs.
+                    {PLAN_SPECS.business.tagline}
                   </p>
                 </div>
 
-                <div className="mt-6 flex items-baseline gap-1.5">
-                  <span className="font-display text-5xl font-extrabold tracking-tight text-[#1d352a]">
-                    {businessPrice}
-                  </span>
-                  <span className="text-sm text-[#64748b]">/ month</span>
+                <div className="mt-6 flex items-baseline gap-2 flex-wrap">
+                  {!ready ? (
+                    <Shimmer className="h-10 w-28" />
+                  ) : annual ? (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                        {bizPricing.yearlyTotalDisplay}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ year</span>
+                      {bizPricing.discountPercent > 0 && (
+                        <span className="font-measure text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#fff5eb] border border-[#fdba74] text-[#9a3412]">
+                          Save {bizPricing.discountPercent}%
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
+                        {bizPricing.monthlyDisplay}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ month</span>
+                    </>
+                  )}
+                </div>
+                <div className="text-xs text-[#64748b] mt-1.5 font-measure">
+                  {!ready ? (
+                    <Shimmer className="h-3.5 w-44" />
+                  ) : annual ? (
+                    `${bizPricing.yearlyPerMonthDisplay} / month · One-time payment · No autopay`
+                  ) : (
+                    `One-time monthly payment in ${currency} · No autopay`
+                  )}
                 </div>
 
                 <ul className="mt-6 pt-6 border-t border-[#edf2f7] space-y-3 text-sm text-[#334155]">
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Everything in Pro</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>{p.businessMonthlyChecks.toLocaleString()} checks per month across Studio &amp; all tools</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Commercial 6 mm Bleed & Hairline Trim Marks</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>Zero advertisements anywhere on the platform</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Duplex odd/even mirrored spine imposition</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>Earn +{c.paidPerCheck} Green Coins per check, redeem {c.redeemCost} for +1 check</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>Multi-counter Print Shop Instruction Cards</span>
+                    <Check className="size-4 text-[#16a34a] shrink-0 mt-0.5" />
+                    <span>All commercial tools including Packaging &amp; Barcodes</span>
                   </li>
                 </ul>
               </div>
@@ -298,8 +400,8 @@ export default function PricingPage() {
                 <Button
                   size="lg"
                   variant="outline"
-                  disabled={loadingPlan === "printshop" || usage.planTier === "printshop"}
-                  onClick={() => void handleCheckout("printshop")}
+                  disabled={!ready || !dodoEnabled || loadingPlan === "business" || usage.planTier === "business"}
+                  onClick={() => void handleCheckout("business")}
                   className={`w-full h-12 rounded-full border-[#cbd5e1] bg-white text-[#1d352a] font-bold gap-2 transition-colors duration-200 pressable ${
                     annual
                       ? "group-hover:bg-[#ea580c] group-hover:text-white group-hover:border-[#ea580c] hover:bg-[#f97316] hover:text-white hover:border-[#f97316]"
@@ -308,76 +410,71 @@ export default function PricingPage() {
                 >
                   <Rocket className="size-4" />
                   <span>
-                    {usage.planTier === "printshop"
+                    {usage.planTier === "business"
                       ? "Active Plan"
-                      : loadingPlan === "printshop"
-                        ? "Preparing checkout..."
-                        : "Upgrade to Business"}
+                      : !dodoEnabled
+                        ? "Checkout Paused"
+                        : loadingPlan === "business"
+                          ? "Preparing checkout..."
+                          : "Upgrade to Business"}
                   </span>
                 </Button>
               </div>
             </div>
           </div>
 
-          <div className="mt-10 sheet-card rounded-2xl p-6 sm:p-7 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-            <div className="flex items-start gap-4 flex-1 min-w-0">
-              <GoldCoin3D size={44} />
-              <div className="space-y-1 flex-1 min-w-0">
-                <h3 className="font-display text-lg font-bold text-[#1d352a]">
-                  How Green Coins work
-                </h3>
-                <p className="text-sm text-[#52685d] leading-relaxed">
-                  Every time you inspect a PDF, Word document, or photo in Studio, you earn <strong className="text-[#1d352a]">+3 Green Coins</strong> automatically. Once your daily runs reach 0/3, redeem <strong className="text-[#1d352a]">15 Green Coins</strong> per run to top up your credits and keep printing mistake-free.
-                </p>
-              </div>
+          <div className="mt-10 rounded-2xl bg-white border border-[#dce7d8] p-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#52685d]">
+            <div className="flex items-center gap-2">
+              <Lock className="size-4 text-[#16a34a]" />
+              <span>Every tier executes PDF, Word, and Photo processing strictly inside your browser.</span>
             </div>
-            <div className="grid grid-cols-2 gap-3 w-full lg:w-auto shrink-0">
-              <div className="rounded-xl bg-[#f7faf5] border border-[#dce7d8] px-4 py-2.5 text-center min-w-[120px]">
-                <div className="font-measure text-base font-bold text-[#15803d]">+3 Coins</div>
-                <div className="text-[11px] text-[#52685d] mt-0.5">Per file check</div>
-              </div>
-              <div className="rounded-xl bg-[#fff7ed] border border-[#fed7aa] px-4 py-2.5 text-center min-w-[120px]">
-                <div className="font-measure text-base font-bold text-[#ea580c]">15 Coins</div>
-                <div className="text-[11px] text-[#52685d] mt-0.5">Redeem +1 run</div>
-              </div>
-            </div>
+            <Link href="/coins" className="font-bold text-[#ea580c] hover:underline">
+              Explore Green Coins Ledger →
+            </Link>
           </div>
         </section>
 
-        <section className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-24">
-          <div className="sheet-card rounded-2xl overflow-hidden">
-            <div className="px-6 py-5 border-b border-[#dce7d8] bg-[#f7faf5] flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-display text-xl font-bold text-[#1d352a]">
-                Compare every studio capability
+        <section className="max-w-[1100px] mx-auto px-5 sm:px-8 pb-24">
+          <div className="rounded-3xl bg-white border border-[#dce7d8] overflow-hidden shadow-2xs">
+            <div className="px-6 py-5 border-b border-[#edf3eb]">
+              <h2 className="font-display text-xl font-extrabold text-[#1d352a]">
+                Full Plan Comparison
               </h2>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#15803d]">
-                <Lock className="size-3.5" />
-                Zero server uploads across all plans
-              </span>
             </div>
-
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-xs sm:text-sm">
                 <thead>
-                  <tr className="border-b border-[#dce7d8] bg-[#f2f7ef] text-xs font-bold text-[#52685d]">
-                    <th className="py-3.5 px-6">Capability</th>
-                    <th className="py-3.5 px-4 text-center">Starter ($0)</th>
-                    <th className="py-3.5 px-4 text-center text-[#1d352a]">Pro</th>
-                    <th className="py-3.5 px-4 text-center text-[#1d352a]">Business</th>
+                  <tr className="border-b border-[#edf3eb] bg-[#fafcf8] text-[#52685d]">
+                    <th className="py-3.5 px-6 font-bold">Capability</th>
+                    <th className="py-3.5 px-4 text-center font-bold">Starter</th>
+                    <th
+                      className={`py-3.5 px-4 text-center font-bold transition-colors ${
+                        annual ? "text-[#ea580c]" : "text-[#15803d]"
+                      }`}
+                    >
+                      Pro
+                    </th>
+                    <th
+                      className={`py-3.5 px-6 text-center font-bold transition-colors ${
+                        annual ? "text-[#ea580c]" : "text-[#15803d]"
+                      }`}
+                    >
+                      Business
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#ebf2e8]">
-                  {COMPARISON_ROWS.map((row) => (
-                    <tr key={row.feature} className="hover:bg-[#f9fcf7]">
-                      <td className="py-3.5 px-6 font-medium text-[#1d352a]">{row.feature}</td>
-                      {[row.free, row.pro, row.business].map((val, i) => (
-                        <td key={i} className="py-3.5 px-4 text-center font-measure text-xs">
+                <tbody className="divide-y divide-[#f1f6ef]">
+                  {comparisonRows.map((row) => (
+                    <tr key={row.feature} className="hover:bg-[#fafcf8]">
+                      <td className="py-3.5 px-6 font-semibold text-[#1d352a]">{row.feature}</td>
+                      {[row.free, row.pro, row.business].map((val, idx) => (
+                        <td key={idx} className="py-3.5 px-4 text-center">
                           {val === true ? (
                             <Check className="size-4 text-[#16a34a] mx-auto" />
                           ) : val === false ? (
-                            <span className="text-[#9cb09e]">-</span>
+                            <Minus className="size-4 text-[#cbd5e1] mx-auto" />
                           ) : (
-                            <span className="font-semibold text-[#1d352a]">{val}</span>
+                            <span className="font-measure font-bold text-[#1d352a]">{val}</span>
                           )}
                         </td>
                       ))}
@@ -385,19 +482,6 @@ export default function PricingPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
-
-            <div className="px-6 py-5 border-t border-[#dce7d8] bg-[#f7faf5] flex flex-wrap items-center justify-between gap-4">
-              <span className="text-xs text-[#52685d]">
-                Ready to verify your next PDF, Word doc, or Photo?
-              </span>
-              <Link
-                href="/studio"
-                className="inline-flex items-center gap-1.5 text-sm font-bold text-[#9a3412] hover:text-[#ea580c] transition-colors"
-              >
-                <span>Open Preflight Studio</span>
-                <ArrowRight className="size-4" />
-              </Link>
             </div>
           </div>
         </section>
