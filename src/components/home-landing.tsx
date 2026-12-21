@@ -23,6 +23,7 @@ import { SiteFooter, SiteHeader } from "./site-shell";
 import { GoldCoin3D } from "./brand-assets";
 import { HeroProofSpecimen } from "./hero-proof-specimen";
 import { LiquidUploadZone } from "./liquid-upload-zone";
+import { GlobalDropCatcher } from "./global-drop-catcher";
 import { Button } from "@/components/ui/button";
 import {
   Accordion,
@@ -54,7 +55,7 @@ const WALKTHROUGH_VIEWS: WalkthroughView[] = [
     description:
       "Inspect every single page on a calibrated drafting grid with live overlays for hardware roller cutoffs, spiral punch holes, soft-bind spine curves, safe zones, and ruler guides.",
     bullets: [
-      "9 real printer profiles (HP, Canon, Epson, Brother, Photo Lab) + Custom mm",
+      "8 real printer profiles (HP, Canon, Epson, Brother, Commercial Press, Photo Lab) + Custom mm",
       "Color simulations (Inkjet matte, B&W toner, Draft) & ±15 mm X/Y nudges",
       "Instant Before / Auto-Fixed preview toggle plus 160% inspection zoom",
     ],
@@ -137,7 +138,6 @@ export function HomeLanding() {
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
   const [checkoutBanner, setCheckoutBanner] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useGSAP(
     () => {
@@ -202,22 +202,15 @@ export function HomeLanding() {
 
   return (
     <div ref={rootRef} className="min-h-screen flex flex-col bg-[#f7faf5] text-[#1d352a]">
-      <input
-        id="home-file-upload"
-        name="home-file"
-        ref={fileInputRef}
-        type="file"
-        accept={
+      <GlobalDropCatcher
+        onDropFile={(f) => void handleFileIncoming(f, true)}
+        title="Drop your file to open in Prepress Studio"
+        subtitle={
           settings.mode === "photo"
-            ? ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-            : ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            ? "Supports JPG, PNG, and WebP photos (or drop any PDF / Word .docx)"
+            : "Supports PDF, Word (.docx), and Photos (JPG, PNG, WebP)"
         }
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) void handleFileIncoming(f, true);
-          e.target.value = "";
-        }}
+        disabled={isAnalyzing}
       />
       <SiteHeader />
 
@@ -248,7 +241,6 @@ export function HomeLanding() {
                         : { mode: "document", paperSizeId: "a4" }
                     )
                   }
-                  onChooseClick={() => fileInputRef.current?.click()}
                   onDropFile={(f) => void handleFileIncoming(f, true)}
                   onSampleReport={() => void loadSampleReport(true, "simulator")}
                   onSamplePhoto={() => void loadSamplePhoto(true, "simulator")}
@@ -827,7 +819,7 @@ export function HomeLanding() {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>All 9 printer profiles & custom mm margins</span>
+                    <span>All 8 printer profiles + Custom mm margins</span>
                   </li>
                 </ul>
               </div>
@@ -1025,7 +1017,7 @@ export function HomeLanding() {
                 Straight answers on margins, binding, and privacy.
               </h2>
               <p className="text-sm text-[#52685d] leading-relaxed">
-                Starts unbound by default so your file is never boxed in unnecessarily, then unlocks 9 printer profiles, 8 binding standards, and dedicated Photo Lab crop & color tools inside Studio.
+                Starts unbound by default so your file is never boxed in unnecessarily, then unlocks 8 printer profiles (+ Custom mm), 8 binding standards, and dedicated Photo Lab crop & color tools inside Studio.
               </p>
               <div className="pt-2 flex flex-wrap gap-3">
                 <Link

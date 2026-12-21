@@ -75,7 +75,7 @@ const FAQ_ITEMS: FaqItem[] = [
     category: "Margins & Printers",
     question: "What printer profile should I choose if I don't know the print shop's machine?",
     answer:
-      "Keep the default 'Print Shop / Unknown (Safe 5 mm Default)' profile. It enforces a 5 mm non-printable side guard and 12 mm bottom roller guard that safely clears roughly 98% of home inkjets, campus laser copiers, and local xerox shops.",
+      "Keep the default 'Standard Printer (Safe 5 mm)' profile. It enforces a uniform 5 mm non-printable border on all four sides that works across office lasers, copy centers, Canon, Epson, and Brother printers (switch to HP Inkjet if using a DeskJet with a 12.7 mm bottom roller).",
     tags: ["default", "unknown", "printer", "shop", "safe", "margins"],
   },
   {

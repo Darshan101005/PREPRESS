@@ -220,10 +220,10 @@ export default function AuthPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 rounded-full bg-white border border-[#dce7d8] px-3.5 py-1.5 text-xs font-bold text-[#15803d] shadow-xs">
               <span className="size-2 rounded-full bg-[#16a34a]" />
-              Score 64 → 98
+              Example preview · Score 64 → 98
             </span>
             <span className="inline-flex items-center gap-2 rounded-full bg-white border border-[#e2e8f0] px-3.5 py-1.5 text-xs font-bold text-[#9a3412] shadow-xs">
-              $18.40 reprint waste avoided
+              Sample print savings
             </span>
           </div>
 

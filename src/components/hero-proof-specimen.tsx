@@ -40,7 +40,12 @@ export function HeroProofSpecimen({
       className="relative rounded-2xl drafting-mat p-4 sm:p-6 border border-[#d6ddd0] select-none"
     >
       <div className="flex items-center justify-between text-[11px] font-measure text-[#4e5d55] mb-3 px-1">
-        <span>ISO A4 · 210 × 297 mm</span>
+        <span className="inline-flex items-center gap-2">
+          <span className="rounded-full bg-white border border-[#cde5d0] px-2 py-0.5 text-[10px] font-bold text-[#15803d]">
+            Example preview
+          </span>
+          <span>ISO A4 · 210 × 297 mm</span>
+        </span>
         <span className="hidden sm:inline">Drag divider to inspect Auto-Fix</span>
         <span>300 DPI</span>
       </div>

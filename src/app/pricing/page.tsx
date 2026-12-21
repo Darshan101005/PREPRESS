@@ -18,7 +18,7 @@ const COMPARISON_ROWS = [
   { feature: "100% Browser-local document privacy", free: true, pro: true, business: true },
   { feature: "Daily preflight & Auto-Fix quota", free: "3 / day", pro: "Unlimited", business: "Unlimited" },
   { feature: "5 Studio Views (2D, 3D Book, 3D Desk, 1:1, Camera)", free: true, pro: true, business: true },
-  { feature: "9 Printer Profiles + Custom mm Margins", free: true, pro: true, business: true },
+  { feature: "8 Printer Profiles + Custom mm Margins", free: true, pro: true, business: true },
   { feature: "Paper Stock gsm (70–260 gsm) & Spine Thickness", free: true, pro: true, business: true },
   { feature: "Spiral, Soft, Hardbind & Booklet Auto-Fix", free: true, pro: true, business: true },
   { feature: "Automatic blank-page detection & removal", free: true, pro: true, business: true },
@@ -154,7 +154,7 @@ export default function PricingPage() {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="size-4 text-[#64748b] shrink-0 mt-0.5" />
-                    <span>All 9 printer profiles & custom mm margins</span>
+                    <span>All 8 printer profiles + Custom mm margins</span>
                   </li>
                 </ul>
               </div>
