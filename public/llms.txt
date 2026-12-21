@@ -1,0 +1,32 @@
+# Prepress (tryprepress.xyz)
+
+> Browser-private print preflight, 3D real-size proofing, Photo Lab 300 DPI verification, and 8 commercial CMYK prepress tools that execute 100% inside the user's browser memory with zero file uploads.
+
+Prepress helps students, designers, publishers, and commercial print shops catch clipped footers, unsafe spiral/thesis binding gutters, A4 vs US Letter mismatches, low-DPI images, high Total Ink Coverage (TAC), missing bleed/crop marks, and RGB-to-CMYK color shifts before paying for prints.
+
+## Core Studio Workspaces
+
+- [Preflight Studio](https://tryprepress.xyz/studio): Interactive Document Studio (PDF & Microsoft Word `.docx`) and Photo Lab Studio (JPG, PNG, WebP) with 2D millimeter blueprints, 3D bound book spread flipping, WebGL 3D desk real-size comparison, 1:1 credit-card calibrated screen ruler & caliper, live camera overlay, vector PDF Auto-Fix, and a customizable Print Shop Cost Calculator.
+
+## Commercial Prepress Tools (8 Standalone Tools)
+
+- [All Prepress Tools](https://tryprepress.xyz/tools): Complete directory of browser-private print production utilities.
+- [RGB to CMYK Converter & Soft-Proofer](https://tryprepress.xyz/tools/rgb-to-cmyk): Soft-proofs out-of-gamut colors across FOGRA39, FOGRA51, SWOP v2, GRACoL, Uncoated, and Newsprint profiles, preserves 100% K black text, and exports DeviceCMYK PDFs.
+- [CMYK Ink Coverage & TAC Heatmap](https://tryprepress.xyz/tools/ink-coverage): Inspects individual C/M/Y/K ink plates and highlights areas exceeding 240%–320% Total Area Coverage ceilings.
+- [PDF & Image Effective DPI Checker](https://tryprepress.xyz/tools/dpi-checker): Computes true placed effective PPI for embedded PDF images and tests photos against 300 PPI / 240 PPI / 150 PPI print matrices.
+- [Bleed & Crop Marks Generator](https://tryprepress.xyz/tools/bleed-crop-marks): Generates 2–10 mm Mirror-Bleed, Edge-Stretch, or Vector-Scale bleed aprons with real PDF TrimBox/BleedBox metadata and 4-plate registration crop marks.
+- [Packaging, Dieline & GS1 Barcode Preflight](https://tryprepress.xyz/tools/packaging-dieline): Audits CutContour, Crease, Foil, Spot UV, and White Ink spot plates, detects overprint risks, and generates pure 100% K vector EAN-13 barcodes.
+- [Book Spine & Full-Cover Template Generator](https://tryprepress.xyz/tools/spine-calculator): Computes exact paperback and hardcover spine width by paper GSM caliper or Amazon KDP specs and exports a 1:1 vector cover guide PDF.
+- [Booklet Saddle-Stitch Imposer](https://tryprepress.xyz/tools/booklet-imposition): Reorders PDF pages into 4-page 2-up saddle-stitch signatures with paper-caliper creep compensation in pure vector.
+- [Pure K-Black / Grayscale PDF Converter](https://tryprepress.xyz/tools/grayscale-k-black): Converts multi-channel PDFs and images into true 1-channel DeviceGray PDFs to eliminate color print surcharges.
+
+## Plans, Documentation & Support
+
+- [Pricing & Plans](https://tryprepress.xyz/pricing): Starter (Free daily checks + Green Coins), Pro (500 monthly checks, ad-free, all tools), and Business (1,000 monthly checks, ad-free, all tools) with localized INR & USD pricing and zero autopay.
+- [Frequently Asked Questions](https://tryprepress.xyz/faq): In-depth answers on browser-local privacy, HP Inkjet 12.7 mm bottom roller clipping, spiral/hard-bind thesis margins, 300 DPI photo crops, and credit-card 1:1 calibration.
+- [Contact Us](https://tryprepress.xyz/contact): Direct support ticket form for billing, print shop workflows, and technical inquiries.
+- [Privacy Policy](https://tryprepress.xyz/privacy)
+- [Terms of Service](https://tryprepress.xyz/terms)
+- [Refund Policy](https://tryprepress.xyz/refund-policy)
+- [Security & Vulnerability Disclosure](https://tryprepress.xyz/.well-known/security.txt): Report security issues to support@tryprepress.xyz.
+- [WebMCP Manifest](https://tryprepress.xyz/.well-known/webmcp.json): Machine-readable descriptor of client-side WebMCP tools registered on tryprepress.xyz.

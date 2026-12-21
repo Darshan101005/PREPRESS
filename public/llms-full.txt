@@ -1,0 +1,42 @@
+# Prepress — Complete Technical & Product Reference for AI Systems
+
+Canonical URL: https://tryprepress.xyz
+Contact & Vulnerability Disclosure: support@tryprepress.xyz | https://tryprepress.xyz/contact
+WebMCP Support: Yes (`document.modelContext` and `navigator.modelContext` tool registration active site-wide)
+
+## Privacy & Architecture Guarantee
+
+Prepress processes every uploaded PDF, Microsoft Word (`.docx`), and Photo Lab image (JPG, JPEG, PNG, WebP) strictly inside client-side browser memory using WebGL, HTML5 Canvas, PDF.js, pdf-lib, and OOXML parsing. Zero document bytes are transmitted to external servers. Confidential legal documents, university theses, print-ready packaging proofs, and personal ID photos never leave the user's device.
+
+## Studio Modes (https://tryprepress.xyz/studio)
+
+1. **Document Studio (PDF & DOCX)**:
+   - 8 printer hardware margin profiles (including Standard Safe 5 mm, HP Inkjet 12.7 mm bottom roller, Canon/Epson/Brother/Office Laser, Commercial Press) plus Custom Hardware Margins in mm/cm/in.
+   - Binding clearance simulator: Loose Sheets (default), Spiral/Wire-O (15–18 mm), Soft Binding (18 mm), Hard Binding Thesis (22–26 mm), Comb, Ring Binder, Corner Staple, and Booklet Fold, with automatic odd/even duplex gutter mirroring.
+   - 5 interactive proofing views: 2D Millimeter Blueprint, Interactive 3D Bound Book (facing spreads with page flip animation), WebGL 3D Desk (movable/rotatable 145 mm pen, ISO card, smartphone, ruler), 1:1 Credit-Card Calibrated Screen Ruler & Drag Caliper, and Live Camera Overlay.
+   - Vector-preserving Auto-Fix PDF export (embeds native vector pages via `pdf-lib`, strips optional blank pages, applies X/Y placement nudges, stamps safe-zone page numbers).
+   - Customizable Print Shop Cost Calculator (B&W/Color single & duplex rates, tiered/flat bulk slabs, binding & cover fees, INR/USD/EUR/GBP).
+
+2. **Photo Lab Studio (JPG, PNG, WebP)**:
+   - Standard lab print sizes (4×6, 5×7, 6×8, 8×10, 12×18 Poster, Passport 35×45 mm & 2×2 in).
+   - True min-dimension effective DPI calculation (`min(pxW / inW, pxH / inH)`).
+   - Borderless Fill vs 4 mm White Border framing with Crop Pan X/Y controls, studio color looks, Glossy/Luster/Matte finish preview, and 300 DPI Passport 8-Up sheet export.
+
+## Commercial Prepress Tool Suite (https://tryprepress.xyz/tools)
+
+1. `rgb-to-cmyk` — RGB to CMYK Converter & Soft-Proofer (FOGRA39, FOGRA51, SWOP v2, GRACoL, Uncoated, Newsprint, DeviceCMYK PDF export, pure-K black text preservation).
+2. `ink-coverage` — CMYK Ink Coverage & TAC Heatmap (individual C/M/Y/K plate separation viewer, 240%–320% TAC threshold heatmaps).
+3. `dpi-checker` — PDF & Image Effective DPI Checker (true placed image PPI matrix inside PDFs + photo size recommendations).
+4. `bleed-crop-marks` — Bleed & Crop Marks Generator (2–10 mm Mirror-Bleed / Edge-Stretch / Vector-Scale, writes genuine PDF TrimBox & BleedBox, 0.35 pt CMYK registration crop marks).
+5. `packaging-dieline` — Packaging, Dieline & GS1 Barcode Preflight (CutContour, Crease, Spot UV, Foil, White Ink spot separation audit + pure 100% K vector EAN-13 barcode PDF generator).
+6. `spine-calculator` — Book Spine & Full-Cover Template Generator (paperback & hardcover casewrap spine math, 70–170 gsm + Amazon KDP White/Cream calipers, 1:1 vector cover template PDF).
+7. `booklet-imposition` — Booklet Saddle-Stitch Imposer (4-page signature reordering, duplex front/back imposition, paper-caliper creep compensation, pure vector output).
+8. `grayscale-k-black` — Pure K-Black / Grayscale PDF Converter (genuine 1-channel DeviceGray output eliminating 4-color click fees).
+
+## Plans & Policies
+
+- **Starter (Free)**: 3 verified checks per day, +3 Green Coins per check, redeem 15 Green Coins for +1 extra check.
+- **Pro**: 500 checks/month, +5 Green Coins per check, ad-free workspace, all 8 commercial tools unlocked.
+- **Business**: 1,000 checks/month, +5 Green Coins per check, ad-free workspace, all 8 commercial tools unlocked.
+- **No Autopay**: Yearly plans are one-time upfront purchases (20% off monthly equivalents) with no recurring auto-debit.
+- **Refund Policy**: Eligible requests processed within 7 business working days if usage is within 10% of plan quota (7-day window for Monthly plans, 30-day window for Yearly plans).

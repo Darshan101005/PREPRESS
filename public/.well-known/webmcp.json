@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Prepress",
+  "url": "https://tryprepress.xyz",
+  "description": "Browser-private print preflight studio, 3D real-size proofing, Photo Lab 300 DPI verification, and 8 commercial CMYK prepress tools.",
+  "contact": "support@tryprepress.xyz",
+  "llmsTxt": "https://tryprepress.xyz/llms.txt",
+  "securityTxt": "https://tryprepress.xyz/.well-known/security.txt",
+  "clientApi": {
+    "standard": "WebMCP (W3C document.modelContext / navigator.modelContext)",
+    "activeOnRoutes": "all"
+  },
+  "tools": [
+    {
+      "name": "list_prepress_tools",
+      "readOnly": true,
+      "description": "Lists all Prepress commercial tools, Studio modes, counts, categories, inputs, outputs, and direct URLs."
+    },
+    {
+      "name": "get_prepress_tool_details",
+      "readOnly": true,
+      "description": "Returns full technical metadata and URL for a specific Prepress tool slug."
+    },
+    {
+      "name": "list_printer_and_paper_standards",
+      "readOnly": true,
+      "description": "Returns supported GSM paper calipers, printer hardware non-printable margins, and binding clearances."
+    },
+    {
+      "name": "calculate_book_spine",
+      "readOnly": true,
+      "description": "Computes exact paperback or hardcover book spine thickness in mm and inches."
+    },
+    {
+      "name": "calculate_photo_effective_dpi",
+      "readOnly": true,
+      "description": "Computes minimum-dimension effective DPI and photo lab sharpness rating for a target print size."
+    },
+    {
+      "name": "get_plans_and_pricing",
+      "readOnly": true,
+      "description": "Returns live Starter, Pro, and Business pricing in INR or USD along with check limits and Green Coins rules."
+    },
+    {
+      "name": "navigate_to_prepress_page",
+      "readOnly": false,
+      "description": "Navigates the active browser tab to any Prepress studio workspace, tool, pricing, FAQ, or contact route."
+    }
+  ]
+}

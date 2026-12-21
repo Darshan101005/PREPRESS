@@ -1,0 +1,11 @@
+# Prepress Security & Vulnerability Disclosure Policy (RFC 9116)
+# If you discover a security vulnerability on tryprepress.xyz, please report it
+# responsibly to our security and support team. We investigate every legitimate
+# report promptly and never pursue legal action against good-faith researchers.
+
+Contact: mailto:support@tryprepress.xyz
+Contact: https://tryprepress.xyz/contact
+Preferred-Languages: en
+Canonical: https://tryprepress.xyz/.well-known/security.txt
+Policy: https://tryprepress.xyz/privacy
+Expires: 2028-12-31T23:59:59.000Z
