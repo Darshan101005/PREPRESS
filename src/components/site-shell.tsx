@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 const NAV_LINKS = [
   { href: "/", label: "Overview" },
   { href: "/studio", label: "Studio" },
+  { href: "/tools", label: "Tools" },
   { href: "/#how-it-works", label: "How It Works" },
   { href: "/pricing", label: "Pricing" },
   { href: "/faq", label: "FAQs" },
@@ -278,6 +279,11 @@ export function SiteFooter() {
               <li>
                 <Link href="/studio" className="hover:text-[#16a34a] transition-colors">
                   Preflight Studio
+                </Link>
+              </li>
+              <li>
+                <Link href="/tools" className="hover:text-[#16a34a] transition-colors">
+                  Prepress Tools
                 </Link>
               </li>
               <li>
