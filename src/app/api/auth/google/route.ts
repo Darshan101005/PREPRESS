@@ -1,0 +1,38 @@
+import { NextRequest, NextResponse } from "next/server";
+import { generateOpaqueToken } from "@/lib/server/auth";
+
+export async function GET(req: NextRequest) {
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/$/, "");
+  const mode = req.nextUrl.searchParams.get("mode") === "link" ? "link" : "login";
+
+  if (!clientId) {
+    const target = mode === "link" ? "/profile?error=google_not_configured" : "/auth?error=google_not_configured";
+    return NextResponse.redirect(new URL(target, appUrl));
+  }
+
+  const state = generateOpaqueToken(24);
+  const redirectUri = `${appUrl}/api/auth/google/callback`;
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: "openid email profile",
+    access_type: "online",
+    prompt: "select_account",
+    state: `${mode}:${state}`,
+  });
+
+  const res = NextResponse.redirect(
+    `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
+  );
+  res.cookies.set("pp_google_state", `${mode}:${state}`, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 600,
+  });
+  return res;
+}
