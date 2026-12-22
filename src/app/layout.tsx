@@ -1,14 +1,16 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { Suspense } from "react";
 import { Bricolage_Grotesque, Plus_Jakarta_Sans, IBM_Plex_Mono } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PrepressProvider } from "@/context/prepress-context";
 import { RootJsonLd } from "@/components/seo-jsonld";
 import { WebMcpProvider } from "@/components/webmcp-provider";
-import { GoogleAnalytics } from "@/components/google-analytics";
+import { GoogleAnalyticsRouteTracker } from "@/components/google-analytics";
 import "./globals.css";
 
 const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL || "https://tryprepress.xyz").replace(/\/$/, "");
+const GA_MEASUREMENT_ID = (process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || "").trim();
 
 const bricolage = Bricolage_Grotesque({
   variable: "--font-display",
@@ -137,10 +139,21 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${bricolage.variable} ${jakarta.variable} ${plexMono.variable} h-full antialiased`}
     >
       <body suppressHydrationWarning className="min-h-full flex flex-col">
+        {GA_MEASUREMENT_ID && (
+          <>
+            <Script
+              src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
+              strategy="afterInteractive"
+            />
+            <Script id="ga4-init" strategy="afterInteractive">
+              {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=gtag;gtag('js',new Date());if(!window.location.pathname.startsWith('/admin')){gtag('config','${GA_MEASUREMENT_ID}');}`}
+            </Script>
+          </>
+        )}
         <RootJsonLd />
         <TooltipProvider>
           <Suspense fallback={null}>
-            <GoogleAnalytics />
+            {GA_MEASUREMENT_ID && <GoogleAnalyticsRouteTracker measurementId={GA_MEASUREMENT_ID} />}
             <PrepressProvider>
               <WebMcpProvider />
               {children}
