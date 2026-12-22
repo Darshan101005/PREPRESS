@@ -312,7 +312,7 @@ export function StudioWorkbench() {
             {report && (
               <span
                 title={`${report.fileName} · ${report.detectedSourceSizeLabel}`}
-                className="inline-flex items-center gap-1.5 font-measure text-xs bg-white border border-[#dce7d8] px-3 py-1 rounded-full text-[#1d352a] max-w-[380px] min-w-0"
+                className="inline-flex items-center gap-1.5 font-measure text-xs bg-white border border-[#dce7d8] px-3 py-1 rounded-full text-[#1d352a] max-w-full sm:max-w-[380px] min-w-0"
               >
                 <FileCheck2 className="size-3.5 text-[#16a34a] shrink-0" />
                 <span className="truncate min-w-0 flex-1">{report.fileName}</span>

@@ -109,14 +109,14 @@ export default function CoinLedgerPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="md:col-span-2 rounded-2xl bg-white border border-[#cde5d0] p-6 flex items-center justify-between gap-4 shadow-2xs">
-            <div className="flex items-center gap-4">
-              <GoldCoin3D size={52} />
-              <div>
+          <div className="md:col-span-2 rounded-2xl bg-white border border-[#cde5d0] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs overflow-hidden">
+            <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+              <GoldCoin3D size={48} />
+              <div className="min-w-0">
                 <div className="text-xs font-semibold uppercase tracking-wide text-[#52685d]">
                   Current Balance
                 </div>
-                <div className="font-measure text-4xl font-extrabold text-[#15803d] leading-tight">
+                <div className="font-measure text-3xl sm:text-4xl font-extrabold text-[#15803d] leading-tight">
                   {!hydrated || loading ? <Shimmer className="h-9 w-16" /> : usage.greenCoins}
                 </div>
                 <div className="text-xs text-[#52685d] mt-0.5">
@@ -127,7 +127,7 @@ export default function CoinLedgerPage() {
             <Button
               disabled={!canRedeem || redeeming || !hydrated}
               onClick={() => void handleRedeem()}
-              className="rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white font-bold px-5 shrink-0"
+              className="w-full sm:w-auto rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white font-bold px-5 shrink-0"
             >
               {redeeming ? "Redeeming..." : `Redeem ${redeemCost} for +1 Check`}
             </Button>
@@ -163,12 +163,12 @@ export default function CoinLedgerPage() {
         </div>
 
         <div className="rounded-2xl bg-white border border-[#dce7d8] overflow-hidden shadow-2xs">
-          <div className="px-6 py-4 border-b border-[#edf3eb] flex items-center justify-between">
+          <div className="px-5 sm:px-6 py-4 border-b border-[#edf3eb] flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-base font-extrabold text-[#1d352a]">
               Transaction History
             </h2>
             <span className="text-xs text-[#52685d]">
-              Timestamps displayed in your local timezone
+              Timestamps in your local timezone
             </span>
           </div>
 

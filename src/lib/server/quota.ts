@@ -67,10 +67,14 @@ function buildAnonymousBuckets(params: {
   }
 
   if (ip) {
-    buckets.push({ type: "ip_hash", value: sha256(ip) });
+    const hardwareSig = (params.deviceSignal || `${dev.deviceType}|${dev.os}`).trim().slice(0, 120);
+    buckets.push({
+      type: "ip_device_hash",
+      value: sha256(`${ip}|${dev.os}|${dev.deviceType}|${hardwareSig}`),
+    });
     const subnet = ipv4Subnet24(ip);
     if (subnet) {
-      const sig = `${subnet}|${dev.os}|${params.deviceSignal || dev.deviceType}`;
+      const sig = `${subnet}|${dev.os}|${dev.deviceType}|${hardwareSig}`;
       buckets.push({ type: "subnet_ua_hash", value: sha256(sig) });
     }
   }
@@ -285,10 +289,13 @@ export async function consumeServerQuota(params: {
   timezone?: string | null;
   toolSlug: string;
   description?: string;
+  isSample?: boolean;
 }): Promise<{ allowed: boolean; status: QuotaStatus; coinsEarned: number }> {
   const status = await getServerQuotaStatus(params);
+  const awardCoins = params.isSample ? 0 : status.coinsPerCheck;
+
   if (status.source === "fallback") {
-    return { allowed: true, status, coinsEarned: status.coinsPerCheck };
+    return { allowed: true, status, coinsEarned: awardCoins };
   }
 
   if (!status.canRun || status.remaining <= 0) {
@@ -298,7 +305,7 @@ export async function consumeServerQuota(params: {
   const pool = getPool();
   const ip = extractClientIP(params.req);
   const ua = params.req.headers.get("user-agent") || "";
-  const coinsEarned = status.coinsPerCheck;
+  const coinsEarned = awardCoins;
   const desc = params.description || `Preflight check (${params.toolSlug})`;
 
   if (status.authenticated && status.userId) {
@@ -313,12 +320,14 @@ export async function consumeServerQuota(params: {
          RETURNING green_coins`,
         [status.userId, coinsEarned]
       );
-      const balanceAfter = Number(upd.rows[0]?.green_coins || 0);
-      await pool.query(
-        `INSERT INTO coin_ledger (user_id, device_hash, delta, balance_after, reason, tool_slug, description)
-         VALUES ($1, $2, $3, $4, 'check_reward', $5, $6)`,
-        [status.userId, params.deviceHash || null, coinsEarned, balanceAfter, params.toolSlug, desc]
-      );
+      if (coinsEarned > 0) {
+        const balanceAfter = Number(upd.rows[0]?.green_coins || 0);
+        await pool.query(
+          `INSERT INTO coin_ledger (user_id, device_hash, delta, balance_after, reason, tool_slug, description)
+           VALUES ($1, $2, $3, $4, 'check_reward', $5, $6)`,
+          [status.userId, params.deviceHash || null, coinsEarned, balanceAfter, params.toolSlug, desc]
+        );
+      }
     } else {
       const buckets = buildAnonymousBuckets(params);
       buckets.push({ type: "user_id", value: status.userId });
@@ -347,12 +356,14 @@ export async function consumeServerQuota(params: {
          RETURNING green_coins`,
         [status.userId, coinsEarned]
       );
-      const balanceAfter = Number(upd.rows[0]?.green_coins || 0);
-      await pool.query(
-        `INSERT INTO coin_ledger (user_id, device_hash, delta, balance_after, reason, tool_slug, description)
-         VALUES ($1, $2, $3, $4, 'check_reward', $5, $6)`,
-        [status.userId, params.deviceHash || null, coinsEarned, balanceAfter, params.toolSlug, desc]
-      );
+      if (coinsEarned > 0) {
+        const balanceAfter = Number(upd.rows[0]?.green_coins || 0);
+        await pool.query(
+          `INSERT INTO coin_ledger (user_id, device_hash, delta, balance_after, reason, tool_slug, description)
+           VALUES ($1, $2, $3, $4, 'check_reward', $5, $6)`,
+          [status.userId, params.deviceHash || null, coinsEarned, balanceAfter, params.toolSlug, desc]
+        );
+      }
     }
   } else {
     const buckets = buildAnonymousBuckets(params);
@@ -384,12 +395,14 @@ export async function consumeServerQuota(params: {
        RETURNING green_coins`,
       [primaryDevice, coinsEarned, ip]
     );
-    const balanceAfter = Number(walletRes.rows[0]?.green_coins || 0);
-    await pool.query(
-      `INSERT INTO coin_ledger (user_id, device_hash, delta, balance_after, reason, tool_slug, description)
-       VALUES (NULL, $1, $2, $3, 'check_reward', $4, $5)`,
-      [primaryDevice, coinsEarned, balanceAfter, params.toolSlug, desc]
-    );
+    if (coinsEarned > 0) {
+      const balanceAfter = Number(walletRes.rows[0]?.green_coins || 0);
+      await pool.query(
+        `INSERT INTO coin_ledger (user_id, device_hash, delta, balance_after, reason, tool_slug, description)
+         VALUES (NULL, $1, $2, $3, 'check_reward', $4, $5)`,
+        [primaryDevice, coinsEarned, balanceAfter, params.toolSlug, desc]
+      );
+    }
   }
 
   const fresh = await getServerQuotaStatus(params);

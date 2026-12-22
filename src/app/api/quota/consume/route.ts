@@ -19,6 +19,7 @@ export async function POST(req: NextRequest) {
     fileKind?: string;
     pageCount?: number;
     path?: string;
+    isSample?: boolean;
   };
 
   let cookieDid = getDeviceCookieFromRequest(req);
@@ -64,6 +65,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const isSample = Boolean(body.isSample);
   const result = await consumeServerQuota({
     req,
     deviceHash: body.deviceHash || null,
@@ -71,8 +73,10 @@ export async function POST(req: NextRequest) {
     cookieDid,
     timezone: body.timezone || null,
     toolSlug,
-    description:
-      toolSlug === "studio"
+    isSample,
+    description: isSample
+      ? `Sample preflight (${toolSlug})`
+      : toolSlug === "studio"
         ? `Studio preflight check (${body.fileKind || "document"})`
         : `Tool check (${toolSlug})`,
   });

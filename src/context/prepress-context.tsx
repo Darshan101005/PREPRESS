@@ -14,6 +14,7 @@ import {
   PreflightReport,
   probeDocumentOrientation,
 } from "@/lib/preflight-engine";
+import { detectFileKind } from "@/lib/pdfjs-loader";
 import { validatePrintConfiguration } from "@/lib/print-validator";
 import { AutoFixResult, buildTextReportBlob, runAutoFix } from "@/lib/auto-fix-engine";
 import {
@@ -125,7 +126,11 @@ interface PrepressContextValue {
   openEcoModal: () => void;
   openPricingModal: () => void;
   openCookieModal: () => void;
-  consumeToolQuota: (toolSlug: string, fileKind?: string) => Promise<{ allowed: boolean; locked?: boolean }>;
+  consumeToolQuota: (
+    toolSlug: string,
+    fileKind?: string,
+    isSample?: boolean
+  ) => Promise<{ allowed: boolean; locked?: boolean }>;
 }
 
 const PrepressContext = createContext<PrepressContextValue | null>(null);
@@ -257,7 +262,8 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
   const consumeServerCheck = useCallback(
     async (
       toolSlug: string,
-      fileKind?: string
+      fileKind?: string,
+      isSample = false
     ): Promise<{ allowed: boolean; locked?: boolean; coinsEarned?: number }> => {
       try {
         const tz = getBrowserTimeZone();
@@ -272,6 +278,7 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
             timezone: tz,
             toolSlug,
             fileKind,
+            isSample,
             path: pathname,
           }),
         });
@@ -289,7 +296,10 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
           showToast("Check allowance reached. Redeem Green Coins or upgrade to continue.");
           return { allowed: false };
         }
-        return { allowed: true, coinsEarned: data.coinsEarned || 3 };
+        return {
+          allowed: true,
+          coinsEarned: typeof data.coinsEarned === "number" ? data.coinsEarned : isSample ? 0 : 3,
+        };
       } catch {
         return { allowed: false };
       }
@@ -302,23 +312,22 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       file: File,
       nextSettings: PrintSettings,
       consumeQuota: boolean,
-      redirectToStudio = false
-    ) => {
+      redirectToStudio = false,
+      isSample = false
+    ): Promise<boolean> => {
       setErrorMsg(null);
       setFixResult(null);
 
       let coinsEarned = 0;
       if (consumeQuota) {
-        const kind = file.name.toLowerCase().endsWith(".docx")
-          ? "docx"
-          : file.type.startsWith("image/")
-            ? "image"
-            : "pdf";
-        const check = await consumeServerCheck("studio", kind);
+        const detected = await detectFileKind(file);
+        const kind = detected === "docx" ? "docx" : detected === "image" ? "image" : "pdf";
+        const check = await consumeServerCheck("studio", kind, isSample);
         if (!check.allowed) {
-          return;
+          setIsAnalyzing(false);
+          return false;
         }
-        coinsEarned = check.coinsEarned || 3;
+        coinsEarned = check.coinsEarned ?? (isSample ? 0 : 3);
       }
 
       setIsAnalyzing(true);
@@ -329,18 +338,27 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
       const seq = ++analysisSeqRef.current;
       try {
         const result = await analyzeFile(file, nextSettings);
-        if (seq !== analysisSeqRef.current) return;
+        if (seq !== analysisSeqRef.current) return false;
         setActiveFile(file);
         setReport(result);
 
         if (consumeQuota) {
-          showToast(`Verification complete. Earned +${coinsEarned} Green Coins.`);
+          if (isSample) {
+            showToast("Sample loaded (1 check used · samples do not earn Green Coins).");
+          } else if (coinsEarned > 0) {
+            showToast(`Verification complete. Earned +${coinsEarned} Green Coins.`);
+          } else {
+            showToast("Verification complete.");
+          }
         }
+        return true;
       } catch (err) {
-        if (seq !== analysisSeqRef.current) return;
-        setErrorMsg(
-          err instanceof Error ? err.message : "Could not inspect this file locally."
-        );
+        if (seq !== analysisSeqRef.current) return false;
+        const msg =
+          err instanceof Error ? err.message : "Could not inspect this file locally.";
+        setErrorMsg(msg);
+        showToast(msg);
+        return false;
       } finally {
         if (seq === analysisSeqRef.current) setIsAnalyzing(false);
       }
@@ -502,68 +520,86 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
 
   const handleFileIncoming = useCallback(
     async (file: File, redirectToStudio = true) => {
-      const isImage =
-        file.type.startsWith("image/") || /\.(jpg|jpeg|png|webp|bmp)$/i.test(file.name);
-
-      let detectedOrientation: "portrait" | "landscape" = "portrait";
-      if (isImage && typeof window !== "undefined") {
-        try {
-          const probeUrl = URL.createObjectURL(file);
-          detectedOrientation = await new Promise<"portrait" | "landscape">((resolve) => {
-            const img = new Image();
-            img.onload = () => {
-              URL.revokeObjectURL(probeUrl);
-              resolve(img.naturalWidth > img.naturalHeight ? "landscape" : "portrait");
-            };
-            img.onerror = () => {
-              URL.revokeObjectURL(probeUrl);
-              resolve("portrait");
-            };
-            img.src = probeUrl;
-          });
-        } catch {
-          detectedOrientation = "portrait";
+      setErrorMsg(null);
+      setIsAnalyzing(true);
+      try {
+        const detectedKind = await detectFileKind(file);
+        if (detectedKind === "unknown") {
+          const msg =
+            "Unsupported file format. Please choose a PDF, Word (.docx), or Photo (JPG, PNG, WebP).";
+          setErrorMsg(msg);
+          showToast(msg);
+          setIsAnalyzing(false);
+          return;
         }
-      } else if (!isImage && typeof window !== "undefined") {
-        try {
-          detectedOrientation = await probeDocumentOrientation(file);
-        } catch {
-          detectedOrientation = "portrait";
-        }
-      }
 
-      const nextSettings: PrintSettings = isImage
-        ? {
-            ...DEFAULT_PRINT_SETTINGS,
-            mode: "photo",
-            orientation: detectedOrientation,
-            paperSizeId: "photo-4x6",
-            paperStockId: "260gsm",
-            printerProfileId: "photo-minilab",
-            bindingId: "none",
-            measurementUnit: settingsRef.current.measurementUnit,
+        const isImage = detectedKind === "image";
+        let detectedOrientation: "portrait" | "landscape" = "portrait";
+        if (isImage && typeof window !== "undefined") {
+          try {
+            const probeUrl = URL.createObjectURL(file);
+            detectedOrientation = await new Promise<"portrait" | "landscape">((resolve) => {
+              const img = new Image();
+              img.onload = () => {
+                URL.revokeObjectURL(probeUrl);
+                resolve(img.naturalWidth > img.naturalHeight ? "landscape" : "portrait");
+              };
+              img.onerror = () => {
+                URL.revokeObjectURL(probeUrl);
+                resolve("portrait");
+              };
+              img.src = probeUrl;
+            });
+          } catch {
+            detectedOrientation = "portrait";
           }
-        : {
-            ...DEFAULT_PRINT_SETTINGS,
-            mode: "document",
-            orientation: detectedOrientation,
-            paperSizeId: "a4",
-            paperStockId: "80gsm",
-            printerProfileId: "universal-safe",
-            bindingId: "none",
-            measurementUnit: settingsRef.current.measurementUnit,
-          };
+        } else if (!isImage && typeof window !== "undefined") {
+          try {
+            detectedOrientation = await probeDocumentOrientation(file);
+          } catch {
+            detectedOrientation = "portrait";
+          }
+        }
 
-      settingsRef.current = nextSettings;
-      setSettings(nextSettings);
-      setActivePresetId(null);
-      setSelectedFixPages("all");
-      setDeletedPages([]);
-      setHistoryPast([]);
-      setPreferredStudioTab("simulator");
-      await runAnalysisForFile(file, nextSettings, true, redirectToStudio);
+        const nextSettings: PrintSettings = isImage
+          ? {
+              ...DEFAULT_PRINT_SETTINGS,
+              mode: "photo",
+              orientation: detectedOrientation,
+              paperSizeId: "photo-4x6",
+              paperStockId: "260gsm",
+              printerProfileId: "photo-minilab",
+              bindingId: "none",
+              measurementUnit: settingsRef.current.measurementUnit,
+            }
+          : {
+              ...DEFAULT_PRINT_SETTINGS,
+              mode: "document",
+              orientation: detectedOrientation,
+              paperSizeId: "a4",
+              paperStockId: "80gsm",
+              printerProfileId: "universal-safe",
+              bindingId: "none",
+              measurementUnit: settingsRef.current.measurementUnit,
+            };
+
+        settingsRef.current = nextSettings;
+        setSettings(nextSettings);
+        setActivePresetId(null);
+        setSelectedFixPages("all");
+        setDeletedPages([]);
+        setHistoryPast([]);
+        setPreferredStudioTab("simulator");
+        await runAnalysisForFile(file, nextSettings, true, redirectToStudio, false);
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Could not read the selected file.";
+        setErrorMsg(msg);
+        showToast(msg);
+        setIsAnalyzing(false);
+      }
     },
-    [runAnalysisForFile]
+    [runAnalysisForFile, showToast]
   );
 
   const loadSampleReport = useCallback(
@@ -575,24 +611,25 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         printerProfileId: "universal-safe",
         bindingId: "none",
       };
-      settingsRef.current = sampleSettings;
-      setSettings(sampleSettings);
-      setActivePresetId(null);
-      setSelectedFixPages("all");
-      setDeletedPages([]);
-      setHistoryPast([]);
-      setPreferredStudioTab(targetTab);
-      if (redirectToStudio) router.push("/studio");
       setIsAnalyzing(true);
       try {
         const sampleFile = await generateSampleCollegeReportPdf();
-        await runAnalysisForFile(sampleFile, sampleSettings, false, false);
-        showToast("Loaded 6-page A4 sample report.");
-      } finally {
+        settingsRef.current = sampleSettings;
+        setSettings(sampleSettings);
+        setActivePresetId(null);
+        setSelectedFixPages("all");
+        setDeletedPages([]);
+        setHistoryPast([]);
+        setPreferredStudioTab(targetTab);
+        await runAnalysisForFile(sampleFile, sampleSettings, true, redirectToStudio, true);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Could not load sample report.";
+        setErrorMsg(msg);
+        showToast(msg);
         setIsAnalyzing(false);
       }
     },
-    [router, runAnalysisForFile, showToast]
+    [runAnalysisForFile, showToast]
   );
 
   const loadSamplePhoto = useCallback(
@@ -607,24 +644,25 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
         bindingId: "none",
         photoFitMode: "fill-crop",
       };
-      settingsRef.current = sampleSettings;
-      setSettings(sampleSettings);
-      setActivePresetId("photolab-4x6");
-      setSelectedFixPages("all");
-      setDeletedPages([]);
-      setHistoryPast([]);
-      setPreferredStudioTab(targetTab);
-      if (redirectToStudio) router.push("/studio");
       setIsAnalyzing(true);
       try {
         const sampleFile = await generateSamplePhotoLabImage();
-        await runAnalysisForFile(sampleFile, sampleSettings, false, false);
-        showToast("Loaded 16:9 Photo Lab sample.");
-      } finally {
+        settingsRef.current = sampleSettings;
+        setSettings(sampleSettings);
+        setActivePresetId("photolab-4x6");
+        setSelectedFixPages("all");
+        setDeletedPages([]);
+        setHistoryPast([]);
+        setPreferredStudioTab(targetTab);
+        await runAnalysisForFile(sampleFile, sampleSettings, true, redirectToStudio, true);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Could not load photo sample.";
+        setErrorMsg(msg);
+        showToast(msg);
         setIsAnalyzing(false);
       }
     },
-    [router, runAnalysisForFile, showToast]
+    [runAnalysisForFile, showToast]
   );
 
   const clearFile = useCallback(() => {
@@ -779,10 +817,20 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   const consumeToolQuota = useCallback(
-    async (toolSlug: string, fileKind?: string): Promise<{ allowed: boolean; locked?: boolean }> => {
-      const res = await consumeServerCheck(toolSlug, fileKind);
+    async (
+      toolSlug: string,
+      fileKind?: string,
+      isSample = false
+    ): Promise<{ allowed: boolean; locked?: boolean }> => {
+      const res = await consumeServerCheck(toolSlug, fileKind, isSample);
       if (res.allowed) {
-        showToast(`Verification started. Earned +${res.coinsEarned || 3} Green Coins.`);
+        if (isSample) {
+          showToast("Sample loaded (1 check used · samples do not earn Green Coins).");
+        } else if ((res.coinsEarned ?? 0) > 0) {
+          showToast(`Verification started. Earned +${res.coinsEarned} Green Coins.`);
+        } else {
+          showToast("Verification started.");
+        }
       }
       return { allowed: res.allowed, locked: res.locked };
     },

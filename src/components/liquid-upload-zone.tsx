@@ -85,35 +85,35 @@ export function LiquidUploadZone({
     >
       <div className="relative z-10 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="inline-flex rounded-full bg-[#f1f5f9] border border-[#e2e8f0] p-1 gap-1">
+          <div className="inline-flex flex-wrap rounded-2xl sm:rounded-full bg-[#f1f5f9] border border-[#e2e8f0] p-1 gap-1 max-w-full">
             <button
               type="button"
               onClick={() => onModeChange("document")}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
                 mode === "document"
                   ? "bg-white text-[#1d352a] shadow-xs"
                   : "text-[#52685d] hover:text-[#1d352a]"
               }`}
             >
-              <FileText className="size-3.5 text-[#16a34a]" />
-              <span>PDF & Word (.docx)</span>
+              <FileText className="size-3.5 text-[#16a34a] shrink-0" />
+              <span>PDF &amp; Word (.docx)</span>
             </button>
             <button
               type="button"
               onClick={() => onModeChange("photo")}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
                 mode === "photo"
                   ? "bg-white text-[#1d352a] shadow-xs"
                   : "text-[#52685d] hover:text-[#1d352a]"
               }`}
             >
-              <ImageIcon className="size-3.5 text-[#ea580c]" />
+              <ImageIcon className="size-3.5 text-[#ea580c] shrink-0" />
               <span>Photo Lab (JPG / PNG)</span>
             </button>
           </div>
 
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#15803d]">
-            <Lock className="size-3.5" />
+            <Lock className="size-3.5 shrink-0" />
             <span>100% browser-local</span>
           </span>
         </div>
@@ -122,7 +122,7 @@ export function LiquidUploadZone({
           <label
             htmlFor={inputId}
             aria-disabled={isAnalyzing}
-            className={`relative overflow-hidden inline-flex items-center justify-center h-13 min-w-[244px] px-8 rounded-full font-bold text-sm transition-all duration-200 active:scale-[0.98] focus-within:ring-2 focus-within:ring-[#ea580c]/40 focus-within:ring-offset-2 ${
+            className={`relative overflow-hidden inline-flex items-center justify-center h-13 w-full sm:w-auto sm:min-w-[244px] max-w-full px-6 sm:px-8 rounded-full font-bold text-sm transition-all duration-200 active:scale-[0.98] focus-within:ring-2 focus-within:ring-[#ea580c]/40 focus-within:ring-offset-2 ${
               isAnalyzing
                 ? "bg-[#ffedd5] border border-[#fdba74] shadow-inner cursor-wait pointer-events-none"
                 : "bg-[#ea580c] hover:bg-[#f97316] text-white shadow-md cursor-pointer"

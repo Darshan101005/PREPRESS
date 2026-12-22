@@ -15,6 +15,7 @@ import {
 } from "./docx-layout";
 import { analyzeCanvasCmyk, CmykCanvasStats } from "./cmyk-engine";
 import { inspectPdfDeep, PdfDeepInspectionResult } from "./pdf-deep-inspect";
+import { detectFileKind, openPdfDocument } from "./pdfjs-loader";
 
 export type FileKind = "pdf" | "docx" | "image";
 export type IssueSeverity = "critical" | "warning" | "tip" | "pass";
@@ -345,40 +346,23 @@ function inspectCanvasForCollisions(
 }
 
 export async function analyzeFile(file: File, settings: PrintSettings): Promise<PreflightReport> {
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith(".pdf") || file.type === "application/pdf") {
+  const kind = await detectFileKind(file);
+  if (kind === "pdf") {
     return analyzePdfFile(file, settings);
   }
-  if (
-    lower.endsWith(".docx") ||
-    file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-  ) {
+  if (kind === "docx") {
     return analyzeDocxFile(file, settings);
   }
-  if (file.type.startsWith("image/") || /\.(jpg|jpeg|png|webp|bmp)$/i.test(lower)) {
+  if (kind === "image") {
     return analyzePhotoFile(file, settings);
   }
   throw new Error("Unsupported file format. Please choose a PDF, Word (.docx), or Photo (JPG, PNG, WebP).");
 }
 
 async function analyzePdfFile(file: File, settings: PrintSettings): Promise<PreflightReport> {
-  const pdfjs = await import("pdfjs-dist");
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  pdfjs.GlobalWorkerOptions.workerSrc = `${origin}/pdf.worker.min.js`;
-
   const arrayBuffer = await file.arrayBuffer();
   const dataCopy = new Uint8Array(arrayBuffer);
-
-  let pdf;
-  try {
-    const loadingTask = pdfjs.getDocument({ data: dataCopy.slice() });
-    pdf = await loadingTask.promise;
-  } catch {
-    const workerMod = await import("pdfjs-dist/build/pdf.worker.min.mjs");
-    (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerMod;
-    const retryTask = pdfjs.getDocument({ data: dataCopy.slice() });
-    pdf = await retryTask.promise;
-  }
+  const { pdf, OPS } = await openPdfDocument(dataCopy);
 
   const totalPages = pdf.numPages;
   const maxInspectPages = Math.min(totalPages, 20);
@@ -592,7 +576,7 @@ async function analyzePdfFile(file: File, settings: PrintSettings): Promise<Pref
     pdfDeep = await inspectPdfDeep(
       arrayBuffer,
       pdf as unknown as Parameters<typeof inspectPdfDeep>[1],
-      pdfjs.OPS as unknown as Record<string, number>
+      OPS
     );
   } catch {
     pdfDeep = undefined;
@@ -1051,26 +1035,15 @@ async function analyzeDocxFile(file: File, settings: PrintSettings): Promise<Pre
 export async function probeDocumentOrientation(
   file: File
 ): Promise<"portrait" | "landscape"> {
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith(".docx")) {
+  const kind = await detectFileKind(file);
+  if (kind === "docx") {
     const dims = await probeDocxDimensionsMm(file);
     return dims?.orientation ?? "portrait";
   }
-  if (lower.endsWith(".pdf") || file.type === "application/pdf") {
+  if (kind === "pdf") {
     try {
-      const pdfjs = await import("pdfjs-dist");
-      const origin = typeof window !== "undefined" ? window.location.origin : "";
-      pdfjs.GlobalWorkerOptions.workerSrc = `${origin}/pdf.worker.min.js`;
       const buffer = await file.arrayBuffer();
-      const dataCopy = new Uint8Array(buffer);
-      let doc;
-      try {
-        doc = await pdfjs.getDocument({ data: dataCopy.slice() }).promise;
-      } catch {
-        const workerMod = await import("pdfjs-dist/build/pdf.worker.min.mjs");
-        (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerMod;
-        doc = await pdfjs.getDocument({ data: dataCopy.slice() }).promise;
-      }
+      const { pdf: doc } = await openPdfDocument(new Uint8Array(buffer));
       const p1 = await doc.getPage(1);
       const vp = p1.getViewport({ scale: 1 });
       void doc.cleanup();

@@ -29,6 +29,7 @@ import {
   inspectPdfDeep,
   PdfDeepInspectionResult,
 } from "@/lib/pdf-deep-inspect";
+import { detectFileKind, openPdfDocument } from "@/lib/pdfjs-loader";
 import {
   BleedMethod,
   BookSpineInput,
@@ -211,24 +212,13 @@ async function renderFirstPageToCanvas(file: File): Promise<{
   naturalHeight?: number;
   pdfDeep?: PdfDeepInspectionResult;
 }> {
-  const isPdf =
-    file.name.toLowerCase().endsWith(".pdf") || file.type === "application/pdf";
+  const detectedKind = await detectFileKind(file);
+  const isPdf = detectedKind === "pdf";
 
   if (isPdf) {
-    const pdfjs = await import("pdfjs-dist");
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    pdfjs.GlobalWorkerOptions.workerSrc = `${origin}/pdf.worker.min.js`;
-
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
-    let pdf;
-    try {
-      pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise;
-    } catch {
-      const workerMod = await import("pdfjs-dist/build/pdf.worker.min.mjs");
-      (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerMod;
-      pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise;
-    }
+    const { pdf, OPS } = await openPdfDocument(bytes);
 
     const pg = await pdf.getPage(1);
     const vp1 = pg.getViewport({ scale: 1 });
@@ -248,7 +238,7 @@ async function renderFirstPageToCanvas(file: File): Promise<{
       pdfDeep = await inspectPdfDeep(
         buffer,
         pdf as unknown as Parameters<typeof inspectPdfDeep>[1],
-        pdfjs.OPS as unknown as Record<string, number>
+        OPS
       );
     } catch {
       pdfDeep = undefined;
@@ -376,15 +366,11 @@ export function ToolRunner({ tool }: { tool: PrepressToolMeta }) {
     tool.slug === "packaging-dieline";
 
   const handleLoadFile = async (file: File, isSample = false) => {
+    const detected = await detectFileKind(file);
     const lower = file.name.toLowerCase();
-    const isPdf = lower.endsWith(".pdf") || file.type === "application/pdf";
-    const isDocx =
-      lower.endsWith(".docx") ||
-      lower.endsWith(".doc") ||
-      file.type ===
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    const isImage =
-      file.type.startsWith("image/") || /\.(jpg|jpeg|png|webp|bmp)$/i.test(lower);
+    const isPdf = detected === "pdf";
+    const isDocx = detected === "docx" || lower.endsWith(".doc");
+    const isImage = detected === "image";
 
     if (isDocx) {
       setErrorMsg(
@@ -401,17 +387,15 @@ export function ToolRunner({ tool }: { tool: PrepressToolMeta }) {
       return;
     }
 
-    if (isLocked && !isSample) {
+    if (isLocked) {
       const proLabel = formatPlanPricing("pro", usage.pricingCurrency, false).displayPrice;
       const bizLabel = formatPlanPricing("business", usage.pricingCurrency, false).displayPrice;
       setErrorMsg(`Upgrade to Pro (${proLabel}/mo) or Business (${bizLabel}/mo) to unlock this commercial prepress tool.`);
       return;
     }
 
-    if (!isSample) {
-      const check = await consumeToolQuota(tool.slug, isPdf ? "pdf" : "image");
-      if (!check.allowed) return;
-    }
+    const check = await consumeToolQuota(tool.slug, isPdf ? "pdf" : "image", isSample);
+    if (!check.allowed) return;
 
     setLoading(true);
     setErrorMsg(null);

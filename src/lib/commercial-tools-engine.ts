@@ -1,5 +1,6 @@
 import { PDFDocument, PDFName, StandardFonts, cmyk, rgb } from "pdf-lib";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { openPdfDocument } from "./pdfjs-loader";
 import { mmToPt } from "./print-standards";
 import {
   CmykProfileId,
@@ -284,16 +285,8 @@ export async function generateBleedAndCropMarksPdf(
   let pdfjsDoc: PDFDocumentProxy | null = null;
 
   if (options.method !== "vector-scale") {
-    const pdfjs = await import("pdfjs-dist");
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    pdfjs.GlobalWorkerOptions.workerSrc = `${origin}/pdf.worker.min.js`;
-    try {
-      pdfjsDoc = await pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
-    } catch {
-      const workerMod = await import("pdfjs-dist/build/pdf.worker.min.mjs");
-      (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerMod;
-      pdfjsDoc = await pdfjs.getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
-    }
+    const opened = await openPdfDocument(new Uint8Array(bytes.slice(0)));
+    pdfjsDoc = opened.pdf;
   }
 
   for (let i = 0; i < srcPages.length; i++) {
@@ -669,18 +662,8 @@ export async function exportDeviceCmykOrGrayPdf(
   };
 
   if (isPdf) {
-    const pdfjs = await import("pdfjs-dist");
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    pdfjs.GlobalWorkerOptions.workerSrc = `${origin}/pdf.worker.min.js`;
     const bytes = new Uint8Array(await file.arrayBuffer());
-    let pdf;
-    try {
-      pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise;
-    } catch {
-      const workerMod = await import("pdfjs-dist/build/pdf.worker.min.mjs");
-      (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerMod;
-      pdf = await pdfjs.getDocument({ data: bytes.slice() }).promise;
-    }
+    const { pdf } = await openPdfDocument(bytes);
 
     const maxPages = Math.min(pdf.numPages, 25);
     const renderScale = Math.max(1.2, Math.min(3.5, options.dpi / 72));
