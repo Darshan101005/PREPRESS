@@ -18,8 +18,22 @@ import {
   sendTransactionalEmail,
 } from "@/lib/server/email";
 
+function resolveOAuthOrigin(req: NextRequest): string {
+  const origin = req.nextUrl.origin.replace(/\/$/, "");
+  const host = req.nextUrl.hostname.toLowerCase();
+  if (
+    host === "tryprepress.xyz" ||
+    host === "tryprepress.vercel.app" ||
+    host === "localhost" ||
+    host === "127.0.0.1"
+  ) {
+    return origin;
+  }
+  return (process.env.NEXT_PUBLIC_APP_URL || origin).replace(/\/$/, "");
+}
+
 export async function GET(req: NextRequest) {
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/$/, "");
+  const appUrl = resolveOAuthOrigin(req);
   const code = req.nextUrl.searchParams.get("code");
   const state = req.nextUrl.searchParams.get("state") || "";
   const storedState = req.cookies.get("pp_google_state")?.value || "";

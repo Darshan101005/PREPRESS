@@ -1,9 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateOpaqueToken } from "@/lib/server/auth";
 
+function resolveOAuthOrigin(req: NextRequest): string {
+  const origin = req.nextUrl.origin.replace(/\/$/, "");
+  const host = req.nextUrl.hostname.toLowerCase();
+  if (
+    host === "tryprepress.xyz" ||
+    host === "tryprepress.vercel.app" ||
+    host === "localhost" ||
+    host === "127.0.0.1"
+  ) {
+    return origin;
+  }
+  return (process.env.NEXT_PUBLIC_APP_URL || origin).replace(/\/$/, "");
+}
+
 export async function GET(req: NextRequest) {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/$/, "");
+  const appUrl = resolveOAuthOrigin(req);
   const mode = req.nextUrl.searchParams.get("mode") === "link" ? "link" : "login";
 
   if (!clientId) {
