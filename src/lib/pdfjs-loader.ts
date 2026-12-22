@@ -81,6 +81,45 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 
 let legacyWorkerLoaded = false;
 
+function ensureMobilePdfPolyfills(): void {
+  if (typeof URL !== "undefined" && typeof (URL as unknown as { parse?: unknown }).parse !== "function") {
+    (URL as unknown as { parse: (u: string | URL, base?: string | URL) => URL | null }).parse = (
+      u: string | URL,
+      base?: string | URL
+    ) => {
+      try {
+        return base !== undefined ? new URL(String(u), base) : new URL(String(u));
+      } catch {
+        return null;
+      }
+    };
+  }
+
+  if (typeof (Promise as unknown as { withResolvers?: unknown }).withResolvers !== "function") {
+    (Promise as unknown as { withResolvers: <T>() => { promise: Promise<T>; resolve: (v: T | PromiseLike<T>) => void; reject: (r?: unknown) => void } }).withResolvers = <T>() => {
+      let resolve!: (v: T | PromiseLike<T>) => void;
+      let reject!: (r?: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+  }
+
+  const mapProto = Map.prototype as Map<unknown, unknown> & {
+    getOrInsertComputed?: <K, V>(this: Map<K, V>, key: K, fn: (k: K) => V) => V;
+  };
+  if (typeof mapProto.getOrInsertComputed !== "function") {
+    mapProto.getOrInsertComputed = function <K, V>(this: Map<K, V>, key: K, fn: (k: K) => V): V {
+      if (this.has(key)) return this.get(key) as V;
+      const val = fn(key);
+      this.set(key, val);
+      return val;
+    };
+  }
+}
+
 async function ensureInlineLegacyWorker(): Promise<void> {
   if (legacyWorkerLoaded) return;
   const workerMod = await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs");
@@ -92,6 +131,7 @@ export async function openPdfDocument(bytes: Uint8Array): Promise<{
   pdf: PDFDocumentProxy;
   OPS: Record<string, number>;
 }> {
+  ensureMobilePdfPolyfills();
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.min.mjs");
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const isMobileUa =
@@ -100,7 +140,7 @@ export async function openPdfDocument(bytes: Uint8Array): Promise<{
 
   if (isMobileUa) {
     await ensureInlineLegacyWorker();
-    pdfjs.GlobalWorkerOptions.workerSrc = "";
+    pdfjs.GlobalWorkerOptions.workerSrc = `${origin}/pdf.worker.min.js`;
     const task = pdfjs.getDocument({
       data: bytes.slice(),
       useWorkerFetch: false,
@@ -129,7 +169,7 @@ export async function openPdfDocument(bytes: Uint8Array): Promise<{
       void primaryTask.destroy();
     } catch {}
     await ensureInlineLegacyWorker();
-    pdfjs.GlobalWorkerOptions.workerSrc = "";
+    pdfjs.GlobalWorkerOptions.workerSrc = `${origin}/pdf.worker.min.js`;
     const fallbackTask = pdfjs.getDocument({
       data: bytes.slice(),
       useWorkerFetch: false,

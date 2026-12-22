@@ -383,13 +383,15 @@ export function StudioWorkbench() {
                       : ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                   }
                   className="sr-only"
+                  onClick={(e) => {
+                    e.currentTarget.value = "";
+                  }}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) {
                       setActivePageIdx(0);
                       void handleFileIncoming(f, false);
                     }
-                    e.target.value = "";
                   }}
                 />
                 <Upload className="size-3.5" />
@@ -486,13 +488,15 @@ export function StudioWorkbench() {
                   type="file"
                   accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                   className="sr-only"
+                  onClick={(e) => {
+                    e.currentTarget.value = "";
+                  }}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) {
                       setActivePageIdx(0);
                       void handleFileIncoming(f, false);
                     }
-                    e.target.value = "";
                   }}
                 />
                 <Upload className="size-4" />

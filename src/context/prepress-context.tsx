@@ -301,6 +301,9 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
           coinsEarned: typeof data.coinsEarned === "number" ? data.coinsEarned : isSample ? 0 : 3,
         };
       } catch {
+        const msg = "Could not verify check allowance right now. Please check your connection and try again.";
+        setErrorMsg(msg);
+        showToast(msg);
         return { allowed: false };
       }
     },
@@ -519,10 +522,16 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
   );
 
   const handleFileIncoming = useCallback(
-    async (file: File, redirectToStudio = true) => {
+    async (rawFile: File, redirectToStudio = true) => {
       setErrorMsg(null);
       setIsAnalyzing(true);
       try {
+        const clonedBytes = await rawFile.arrayBuffer();
+        const file = new File([clonedBytes], rawFile.name || "document", {
+          type: rawFile.type || "",
+          lastModified: rawFile.lastModified || Date.now(),
+        });
+
         const detectedKind = await detectFileKind(file);
         if (detectedKind === "unknown") {
           const msg =

@@ -134,10 +134,12 @@ export function LiquidUploadZone({
               accept={resolvedAccept}
               disabled={isAnalyzing}
               className="sr-only"
+              onClick={(e) => {
+                e.currentTarget.value = "";
+              }}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) onDropFile(file);
-                e.target.value = "";
               }}
             />
             {isAnalyzing && (
