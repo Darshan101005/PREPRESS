@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { PrepressProvider } from "@/context/prepress-context";
 import { RootJsonLd } from "@/components/seo-jsonld";
 import { WebMcpProvider } from "@/components/webmcp-provider";
+import { GoogleAnalytics } from "@/components/google-analytics";
 import "./globals.css";
 
 const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL || "https://tryprepress.xyz").replace(/\/$/, "");
@@ -139,6 +140,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <RootJsonLd />
         <TooltipProvider>
           <Suspense fallback={null}>
+            <GoogleAnalytics />
             <PrepressProvider>
               <WebMcpProvider />
               {children}
