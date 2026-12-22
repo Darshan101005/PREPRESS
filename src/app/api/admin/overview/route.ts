@@ -74,7 +74,7 @@ export async function GET() {
       WHERE day_key >= CURRENT_DATE - interval '30 days'
       GROUP BY COALESCE(country, 'Unknown')
       ORDER BY visitors DESC
-      LIMIT 10
+      LIMIT 60
     `),
     pool.query(`
       SELECT COALESCE(referrer_host, 'Direct') AS source,
@@ -83,7 +83,7 @@ export async function GET() {
       WHERE day_key >= CURRENT_DATE - interval '30 days'
       GROUP BY COALESCE(referrer_host, 'Direct')
       ORDER BY visitors DESC
-      LIMIT 8
+      LIMIT 40
     `),
     pool.query(`
       SELECT COALESCE(device_type, 'Desktop') AS device,
@@ -102,7 +102,7 @@ export async function GET() {
         AND created_at >= now() - interval '30 days'
       GROUP BY COALESCE(tool_slug, 'studio')
       ORDER BY runs DESC
-      LIMIT 10
+      LIMIT 30
     `),
   ]);
 

@@ -42,6 +42,9 @@ import { PaymentGatewaysPanel } from "@/components/admin/payment-gateways-panel"
 import { LegalCmsPanel } from "@/components/admin/legal-cms-panel";
 import { SupportPanel } from "@/components/admin/support-panel";
 import { AdminSelect } from "@/components/admin/admin-select";
+import { AdminDatePicker } from "@/components/admin/admin-date-picker";
+import { OverviewTrafficChart } from "@/components/admin/overview-traffic-chart";
+import { DeleteActivityModal } from "@/components/admin/delete-activity-modal";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Shimmer } from "@/components/ui/shimmer";
@@ -183,10 +186,14 @@ export default function AdminPage() {
   const [loadingOverview, setLoadingOverview] = useState(false);
 
   const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [activityTotalCount, setActivityTotalCount] = useState(0);
   const [loadingActivity, setLoadingActivity] = useState(false);
   const [activityScope, setActivityScope] = useState<"all" | "guests" | "signed_in">("all");
   const [activityFilter, setActivityFilter] = useState("all");
   const [activityQuery, setActivityQuery] = useState("");
+  const [activityDateMode, setActivityDateMode] = useState<"all" | "today" | "yesterday" | "custom">("all");
+  const [activityCustomDate, setActivityCustomDate] = useState("");
+  const [deleteActivityOpen, setDeleteActivityOpen] = useState(false);
   const [syncSeconds, setSyncSeconds] = useState("15");
 
   const [customers, setCustomers] = useState<CustomerListRow[]>([]);
@@ -233,20 +240,29 @@ export default function AdminPage() {
   const loadActivity = useCallback(async () => {
     setLoadingActivity(true);
     try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
       const params = new URLSearchParams({
         scope: activityScope,
         filter: activityFilter,
+        dateMode: activityDateMode,
+        tz,
+        ...(activityDateMode === "custom" && activityCustomDate
+          ? { date: activityCustomDate }
+          : {}),
         ...(activityQuery.trim() ? { q: activityQuery.trim() } : {}),
       });
       const res = await fetch(`/api/admin/activity?${params.toString()}`, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setActivity(data.events || []);
+        setActivityTotalCount(
+          typeof data.totalCount === "number" ? data.totalCount : (data.events || []).length
+        );
       }
     } finally {
       setLoadingActivity(false);
     }
-  }, [activityFilter, activityQuery, activityScope]);
+  }, [activityCustomDate, activityDateMode, activityFilter, activityQuery, activityScope]);
 
   const loadCustomers = useCallback(async () => {
     setLoadingCustomers(true);
@@ -495,10 +511,6 @@ export default function AdminPage() {
   };
 
   const isSuperAdmin = admin.role === "super_admin";
-  const maxDailyVisitors = Math.max(
-    1,
-    ...(overview?.dailySeries || []).map((d) => Math.max(d.visitors, d.runs))
-  );
 
   const mapLat = custDetail?.lastActivity?.latitude;
   const mapLon = custDetail?.lastActivity?.longitude;
@@ -691,63 +703,29 @@ export default function AdminPage() {
                 })}
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                <div className="lg:col-span-8 rounded-2xl bg-white border border-[#dce7d8] p-5 space-y-4 shadow-2xs">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-display text-sm font-extrabold text-[#1d352a]">
-                      Daily Visitors &amp; Preflight Runs (Last 14 Days)
-                    </h2>
-                    <div className="flex items-center gap-3 text-[11px] text-[#52685d]">
-                      <span className="inline-flex items-center gap-1">
-                        <span className="size-2.5 rounded-sm bg-[#16a34a]" /> Visitors
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="size-2.5 rounded-sm bg-[#ea580c]" /> Tool Checks
-                      </span>
-                    </div>
-                  </div>
-                  {overview.dailySeries.length === 0 ? (
-                    <p className="text-xs text-[#52685d] py-8 text-center">No visitor data recorded yet.</p>
-                  ) : (
-                    <div className="flex items-end gap-2 h-44 pt-4">
-                      {overview.dailySeries.map((d) => (
-                        <div key={d.day} className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
-                          <div className="w-full flex items-end justify-center gap-1 h-32">
-                            <div
-                              title={`${d.day}: ${d.visitors} visitors`}
-                              style={{ height: `${Math.max(4, (d.visitors / maxDailyVisitors) * 100)}%` }}
-                              className="w-2.5 sm:w-3 rounded-t bg-[#16a34a]"
-                            />
-                            <div
-                              title={`${d.day}: ${d.runs} checks`}
-                              style={{ height: `${Math.max(2, (d.runs / maxDailyVisitors) * 100)}%` }}
-                              className="w-2.5 sm:w-3 rounded-t bg-[#ea580c]"
-                            />
-                          </div>
-                          <span className="font-measure text-[9px] text-[#52685d] truncate w-full text-center">
-                            {d.day.slice(5)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                <OverviewTrafficChart series={overview.dailySeries} />
 
-                <div className="lg:col-span-4 rounded-2xl bg-white border border-[#dce7d8] p-5 space-y-3 shadow-2xs">
-                  <h2 className="font-display text-sm font-extrabold text-[#1d352a]">
-                    Top Countries (30 Days)
-                  </h2>
+                <div className="lg:col-span-4 rounded-2xl bg-white border border-[#dce7d8] p-5 flex flex-col gap-3 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-sm font-extrabold text-[#1d352a]">
+                      Top Countries (30 Days)
+                    </h2>
+                    <span className="font-measure text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f7faf5] border border-[#dce7d8] text-[#52685d]">
+                      {overview.topCountries.length}
+                    </span>
+                  </div>
                   {overview.topCountries.length === 0 ? (
                     <p className="text-xs text-[#52685d]">No country breakdown yet.</p>
                   ) : (
-                    <div className="space-y-2 text-xs">
+                    <div className="max-h-[268px] overflow-y-auto space-y-1.5 text-xs [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                       {overview.topCountries.map((c) => (
-                        <div key={c.country} className="flex items-center justify-between py-1 border-b border-[#f1f6ef] last:border-0">
-                          <span className="inline-flex items-center gap-2 font-semibold text-[#1d352a]">
+                        <div key={c.country} className="flex items-center justify-between py-1.5 border-b border-[#f1f6ef] last:border-0 gap-2">
+                          <span className="inline-flex items-center gap-2 font-semibold text-[#1d352a] min-w-0">
                             <CountryFlag code={c.country_code} name={c.country} />
-                            <span>{c.country}</span>
+                            <span className="truncate">{c.country}</span>
                           </span>
-                          <span className="font-measure font-bold text-[#15803d]">{c.visitors}</span>
+                          <span className="font-measure font-bold text-[#15803d] shrink-0">{c.visitors}</span>
                         </div>
                       ))}
                     </div>
@@ -755,19 +733,24 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 space-y-3 shadow-2xs">
-                  <h2 className="font-display text-sm font-extrabold text-[#1d352a]">
-                    Most Used Tools (30d)
-                  </h2>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+                <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex flex-col gap-3 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-sm font-extrabold text-[#1d352a]">
+                      Most Used Tools (30d)
+                    </h2>
+                    <span className="font-measure text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f7faf5] border border-[#dce7d8] text-[#52685d]">
+                      {overview.topTools.length}
+                    </span>
+                  </div>
                   {overview.topTools.length === 0 ? (
                     <p className="text-xs text-[#52685d]">No tool runs yet.</p>
                   ) : (
-                    <div className="space-y-2 text-xs">
+                    <div className="max-h-[210px] overflow-y-auto space-y-1.5 text-xs [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                       {overview.topTools.map((t) => (
-                        <div key={t.tool} className="flex items-center justify-between py-1 border-b border-[#f1f6ef] last:border-0">
-                          <span className="font-semibold text-[#1d352a]">{t.tool}</span>
-                          <span className="font-measure text-[#52685d]">
+                        <div key={t.tool} className="flex items-center justify-between py-1.5 border-b border-[#f1f6ef] last:border-0 gap-2">
+                          <span className="font-semibold text-[#1d352a] truncate">{t.tool}</span>
+                          <span className="font-measure text-[#52685d] shrink-0">
                             <strong className="text-[#1d352a]">{t.runs}</strong> ({t.guest_runs} guest)
                           </span>
                         </div>
@@ -776,36 +759,46 @@ export default function AdminPage() {
                   )}
                 </div>
 
-                <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 space-y-3 shadow-2xs">
-                  <h2 className="font-display text-sm font-extrabold text-[#1d352a]">
-                    Traffic Sources (30d)
-                  </h2>
+                <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex flex-col gap-3 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-sm font-extrabold text-[#1d352a]">
+                      Traffic Sources (30d)
+                    </h2>
+                    <span className="font-measure text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f7faf5] border border-[#dce7d8] text-[#52685d]">
+                      {overview.topReferrers.length}
+                    </span>
+                  </div>
                   {overview.topReferrers.length === 0 ? (
                     <p className="text-xs text-[#52685d]">No referrer data yet.</p>
                   ) : (
-                    <div className="space-y-2 text-xs">
+                    <div className="max-h-[210px] overflow-y-auto space-y-1.5 text-xs [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                       {overview.topReferrers.map((r) => (
-                        <div key={r.source} className="flex items-center justify-between py-1 border-b border-[#f1f6ef] last:border-0">
+                        <div key={r.source} className="flex items-center justify-between py-1.5 border-b border-[#f1f6ef] last:border-0 gap-2">
                           <span className="font-semibold text-[#1d352a] truncate">{r.source}</span>
-                          <span className="font-measure font-bold text-[#1d352a]">{r.visitors}</span>
+                          <span className="font-measure font-bold text-[#1d352a] shrink-0">{r.visitors}</span>
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
 
-                <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 space-y-3 shadow-2xs">
-                  <h2 className="font-display text-sm font-extrabold text-[#1d352a]">
-                    Device Breakdown (30d)
-                  </h2>
+                <div className="rounded-2xl bg-white border border-[#dce7d8] p-5 flex flex-col gap-3 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-sm font-extrabold text-[#1d352a]">
+                      Device Breakdown (30d)
+                    </h2>
+                    <span className="font-measure text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f7faf5] border border-[#dce7d8] text-[#52685d]">
+                      {overview.deviceSplit.length}
+                    </span>
+                  </div>
                   {overview.deviceSplit.length === 0 ? (
                     <p className="text-xs text-[#52685d]">No device data yet.</p>
                   ) : (
-                    <div className="space-y-2 text-xs">
+                    <div className="max-h-[210px] overflow-y-auto space-y-1.5 text-xs [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                       {overview.deviceSplit.map((d) => (
-                        <div key={d.device} className="flex items-center justify-between py-1 border-b border-[#f1f6ef] last:border-0">
-                          <span className="font-semibold text-[#1d352a]">{d.device}</span>
-                          <span className="font-measure font-bold text-[#ea580c]">{d.visitors}</span>
+                        <div key={d.device} className="flex items-center justify-between py-1.5 border-b border-[#f1f6ef] last:border-0 gap-2">
+                          <span className="font-semibold text-[#1d352a] truncate">{d.device}</span>
+                          <span className="font-measure font-bold text-[#ea580c] shrink-0">{d.visitors}</span>
                         </div>
                       ))}
                     </div>
@@ -849,63 +842,138 @@ export default function AdminPage() {
                 <RefreshCw className="size-3.5" />
                 Refresh
               </Button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[240px] max-w-md">
-              <Search className="size-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                placeholder="Search IP, ISP, network, user, tool, city, country, device..."
-                value={activityQuery}
-                onChange={(e) => setActivityQuery(e.target.value)}
-                className="w-full h-9 pl-10 pr-8 rounded-full bg-white border border-[#cde0ca] text-xs text-[#1d352a] outline-none focus:border-[#ea580c] focus:ring-2 focus:ring-[#ea580c]/15"
-              />
-              {activityQuery && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => setActivityQuery("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748b] hover:text-[#1d352a] cursor-pointer"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </div>
-
-            {(["all", "guests", "signed_in"] as const).map((sc) => (
-              <button
-                key={sc}
-                type="button"
-                onClick={() => setActivityScope(sc)}
-                className={`h-9 px-3.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
-                  activityScope === sc
-                    ? "bg-[#ea580c] text-white"
-                    : "bg-white border border-[#cde0ca] text-[#3d5448] hover:border-[#ea580c]"
-                }`}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setDeleteActivityOpen(true)}
+                className="h-9 rounded-xl bg-white border-[#fecaca] text-[#dc2626] hover:bg-[#fef2f2] hover:text-[#b91c1c] font-bold gap-1.5 px-3.5"
               >
-                {sc === "all" ? "All Visitors" : sc === "guests" ? "Anonymous Guests" : "Signed-in Users"}
-              </button>
-            ))}
-
-            <AdminSelect
-              ariaLabel="Filter activity by event type"
-              value={activityFilter}
-              onChange={setActivityFilter}
-              options={[
-                { value: "all", label: "All Events" },
-                { value: "studio_check", label: "Studio Check" },
-                { value: "tool_check", label: "Tool Check" },
-                { value: "quota_blocked", label: "Quota Blocked" },
-                { value: "coin_redeem", label: "Coin Redeem" },
-                { value: "signup", label: "Signup" },
-                { value: "login", label: "Login" },
-                { value: "admin_login", label: "Admin Login" },
-                { value: "page_view", label: "Tool / Studio View" },
-              ]}
-            />
+                <Trash2 className="size-3.5" />
+                Delete Activity
+              </Button>
+            </div>
           </div>
+
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[240px] max-w-md">
+                <Search className="size-4 text-[#64748b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  placeholder="Search IP, ISP, network, user, tool, city, country, device..."
+                  value={activityQuery}
+                  onChange={(e) => setActivityQuery(e.target.value)}
+                  className="w-full h-9 pl-10 pr-8 rounded-full bg-white border border-[#cde0ca] text-xs text-[#1d352a] outline-none focus:border-[#ea580c] focus:ring-2 focus:ring-[#ea580c]/15"
+                />
+                {activityQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setActivityQuery("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748b] hover:text-[#1d352a] cursor-pointer"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {(["all", "guests", "signed_in"] as const).map((sc) => (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setActivityScope(sc)}
+                  className={`h-9 px-3.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                    activityScope === sc
+                      ? "bg-[#ea580c] text-white"
+                      : "bg-white border border-[#cde0ca] text-[#3d5448] hover:border-[#ea580c]"
+                  }`}
+                >
+                  {sc === "all" ? "All Visitors" : sc === "guests" ? "Anonymous Guests" : "Signed-in Users"}
+                </button>
+              ))}
+
+              <AdminSelect
+                ariaLabel="Filter activity by event type"
+                value={activityFilter}
+                onChange={setActivityFilter}
+                options={[
+                  { value: "all", label: "All Events" },
+                  { value: "studio_check", label: "Studio Check" },
+                  { value: "tool_check", label: "Tool Check" },
+                  { value: "quota_blocked", label: "Quota Blocked" },
+                  { value: "coin_redeem", label: "Coin Redeem" },
+                  { value: "signup", label: "Signup" },
+                  { value: "login", label: "Login" },
+                  { value: "admin_login", label: "Admin Login" },
+                  { value: "page_view", label: "Tool / Studio View" },
+                ]}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { id: "all", label: "All Dates" },
+                    { id: "today", label: "Today" },
+                    { id: "yesterday", label: "Yesterday" },
+                  ] as const
+                ).map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setActivityDateMode(preset.id);
+                      setActivityCustomDate("");
+                    }}
+                    className={`h-9 px-3.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                      activityDateMode === preset.id
+                        ? "bg-[#16a34a] text-white"
+                        : "bg-white border border-[#cde0ca] text-[#3d5448] hover:border-[#16a34a]"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+
+                <AdminDatePicker
+                  value={activityDateMode === "custom" ? activityCustomDate : ""}
+                  active={activityDateMode === "custom" && Boolean(activityCustomDate)}
+                  placeholder="Pick Date"
+                  onChange={(iso) => {
+                    if (iso) {
+                      setActivityCustomDate(iso);
+                      setActivityDateMode("custom");
+                    } else {
+                      setActivityCustomDate("");
+                      setActivityDateMode("all");
+                    }
+                  }}
+                />
+              </div>
+
+              <span className="font-measure text-[11px] font-bold text-[#52685d] bg-white border border-[#dce7d8] rounded-full px-3 py-1">
+                {activityTotalCount} {activityTotalCount === 1 ? "event" : "events"}
+              </span>
+            </div>
+          </div>
+
+          <DeleteActivityModal
+            open={deleteActivityOpen}
+            onClose={() => setDeleteActivityOpen(false)}
+            onDeleted={(deletedCount, summaryLabel) => {
+              setNotice({
+                type: "ok",
+                text:
+                  deletedCount === 0
+                    ? `No activity records were found for ${summaryLabel}.`
+                    : `Cleared ${deletedCount} activity ${deletedCount === 1 ? "record" : "records"} from ${summaryLabel}.`,
+              });
+              void loadActivity();
+              void loadOverview();
+            }}
+            onError={(msg) => setNotice({ type: "err", text: msg })}
+          />
 
           <div className="rounded-2xl bg-white border border-[#dce7d8] overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
