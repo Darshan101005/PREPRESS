@@ -19,9 +19,10 @@ export function getPool(): Pool {
     globalForPg.prepressPool = new Pool({
       connectionString,
       ssl: { rejectUnauthorized: false },
-      max: 10,
-      idleTimeoutMillis: 20000,
+      max: 3,
+      idleTimeoutMillis: 5000,
       connectionTimeoutMillis: 10000,
+      allowExitOnIdle: true,
     });
   }
   return globalForPg.prepressPool;

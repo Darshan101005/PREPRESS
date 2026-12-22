@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: [
+    "192.168.*.*",
+    "10.*.*.*",
+    "localhost",
+    "127.0.0.1",
+  ],
   cacheComponents: true,
   partialPrefetching: true,
   async headers() {

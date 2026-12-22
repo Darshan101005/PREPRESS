@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Enter both admin email and password." }, { status: 400 });
   }
 
+  try {
   await ensureSchema();
   const pool = getPool();
 
@@ -110,4 +111,11 @@ export async function POST(req: NextRequest) {
     maxAge: 7 * 24 * 60 * 60,
   });
   return response;
+  } catch (err) {
+    console.error("Admin login route error:", err);
+    return NextResponse.json(
+      { error: "Temporary database connection issue. Please try again in a moment." },
+      { status: 503 }
+    );
+  }
 }

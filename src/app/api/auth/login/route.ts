@@ -43,6 +43,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Enter both email and password." }, { status: 400 });
   }
 
+  try {
   await ensureSchema();
   const pool = getPool();
 
@@ -216,4 +217,11 @@ export async function POST(req: NextRequest) {
     maxAge: 30 * 24 * 60 * 60,
   });
   return res;
+  } catch (err) {
+    console.error("Login route error:", err);
+    return NextResponse.json(
+      { error: "Temporary database connection issue. Please try again in a moment." },
+      { status: 503 }
+    );
+  }
 }
