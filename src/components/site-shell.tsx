@@ -37,6 +37,20 @@ let cachedNetworkInfo: VisitorNetworkInfo | null = null;
 let inflightNetworkReq: Promise<VisitorNetworkInfo> | null = null;
 
 function fetchVisitorNetwork(): Promise<VisitorNetworkInfo> {
+  if (
+    typeof navigator !== "undefined" &&
+    /Googlebot|Google-InspectionTool|AdsBot-Google|bingbot|Applebot|DuckDuckBot|Slurp|YandexBot/i.test(
+      navigator.userAgent || ""
+    )
+  ) {
+    return Promise.resolve({
+      ip: null,
+      ipVersion: null,
+      country: null,
+      countryCode: null,
+      city: null,
+    });
+  }
   if (cachedNetworkInfo) return Promise.resolve(cachedNetworkInfo);
   if (!inflightNetworkReq) {
     inflightNetworkReq = fetch("/api/network/me", { cache: "no-store" })

@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: "/",
+        allow: ["/", "/api/site-settings"],
         disallow: ["/admin", "/admin/", "/api/", "/auth", "/profile", "/coins"],
       },
       {
@@ -21,11 +21,25 @@ export default function robots(): MetadataRoute.Robots {
           "Google-Extended",
           "Applebot",
         ],
-        allow: ["/", "/studio", "/tools", "/tools/", "/pricing", "/faq", "/contact", "/llms.txt", "/llms-full.txt"],
+        allow: [
+          "/",
+          "/studio",
+          "/tools",
+          "/tools/",
+          "/pricing",
+          "/faq",
+          "/contact",
+          "/privacy",
+          "/terms",
+          "/refund-policy",
+          "/sitemap.xml",
+          "/llms.txt",
+          "/llms-full.txt",
+          "/api/site-settings",
+        ],
         disallow: ["/admin", "/admin/", "/api/", "/auth", "/profile", "/coins"],
       },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,
-    host: SITE_URL,
   };
 }

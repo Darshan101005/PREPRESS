@@ -176,6 +176,15 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshServerUsage = useCallback(async () => {
+    if (
+      typeof navigator !== "undefined" &&
+      /Googlebot|Google-InspectionTool|AdsBot-Google|bingbot|Applebot|DuckDuckBot|Slurp|YandexBot/i.test(
+        navigator.userAgent || ""
+      )
+    ) {
+      setHydrated(true);
+      return;
+    }
     try {
       const tz = syncTimezoneCookie();
       const [deviceHash, deviceSignal] = await Promise.all([
@@ -227,6 +236,14 @@ export function PrepressProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!pathname || pathname.startsWith("/admin")) return;
+    if (
+      typeof navigator !== "undefined" &&
+      /Googlebot|Google-InspectionTool|AdsBot-Google|bingbot|Applebot|DuckDuckBot|Slurp|YandexBot/i.test(
+        navigator.userAgent || ""
+      )
+    ) {
+      return;
+    }
     let active = true;
     (async () => {
       try {
