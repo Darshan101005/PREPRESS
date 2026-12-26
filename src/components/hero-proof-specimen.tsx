@@ -37,20 +37,20 @@ export function HeroProofSpecimen({
         const f = e.dataTransfer.files?.[0];
         if (f) onDropFile(f);
       }}
-      className="relative rounded-2xl drafting-mat p-4 sm:p-6 border border-[#d6ddd0] select-none"
+      className="relative rounded-2xl drafting-mat p-3.5 sm:p-5 border border-[#d6ddd0] select-none"
     >
-      <div className="flex items-center justify-between text-[11px] font-measure text-[#4e5d55] mb-3 px-1">
-        <span className="inline-flex items-center gap-2">
-          <span className="rounded-full bg-white border border-[#cde5d0] px-2 py-0.5 text-[10px] font-bold text-[#15803d]">
+      <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-measure text-[#4e5d55] mb-2.5 px-1">
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <span className="rounded-full bg-white border border-[#cde5d0] px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold text-[#15803d] shrink-0">
             Example preview
           </span>
-          <span>ISO A4 · 210 × 297 mm</span>
+          <span className="truncate">ISO A4 · 210 × 297 mm</span>
         </span>
-        <span className="hidden sm:inline">Drag divider to inspect Auto-Fix</span>
-        <span>300 DPI</span>
+        <span className="hidden xl:inline">Drag divider to inspect Auto-Fix</span>
+        <span className="shrink-0">300 DPI</span>
       </div>
 
-      <div className="relative mx-auto max-w-[440px]">
+      <div className="relative mx-auto max-w-[300px] sm:max-w-[340px] lg:max-w-[330px] xl:max-w-[360px]">
         <div
           aria-hidden="true"
           className="absolute inset-0 translate-x-2 translate-y-2 rounded-[4px] bg-[#eceee6] border border-[#d4dbce]"
@@ -263,14 +263,14 @@ export function HeroProofSpecimen({
         </div>
       </div>
 
-      <div className="mt-4 flex items-center justify-between text-[11px] text-[#4e5d55] px-1">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10.5px] sm:text-[11px] text-[#4e5d55] px-1">
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-[#ea580c]" />
-          Spiral punch & roller clip risk
+          <span className="size-2 rounded-full bg-[#ea580c] shrink-0" />
+          Spiral punch &amp; roller clip risk
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-[#15803d]" />
-          Shifted clear & print-ready
+          <span className="size-2 rounded-full bg-[#15803d] shrink-0" />
+          Shifted clear &amp; print-ready
         </span>
       </div>
     </div>

@@ -237,38 +237,52 @@ export function HomeLanding() {
       <SiteHeader />
 
       <main className="flex-1">
-        <section className="max-w-[1360px] mx-auto px-5 sm:px-8 pt-10 pb-18 sm:pt-14 sm:pb-22">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-            <div className="lg:col-span-6 space-y-6">
-              <div className="home-hero-in inline-flex items-center gap-2 rounded-full bg-white border border-[#cde5d0] px-3.5 py-1.5 text-xs font-bold text-[#15803d] shadow-xs">
-                <Lock className="size-3.5" />
+        <section className="max-w-[1360px] mx-auto px-5 sm:px-8 pt-6 pb-10 sm:pt-8 sm:pb-12 lg:min-h-[calc(100svh-72px)] lg:flex lg:items-center lg:py-8">
+          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            <div className="lg:col-span-6 space-y-5 sm:space-y-6 text-center lg:text-left">
+              <div className="home-hero-in inline-flex items-center gap-2 rounded-full bg-white border border-[#cde5d0] px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-[#15803d] shadow-xs">
+                <Lock className="size-3.5 shrink-0" />
                 <span>100% Browser-Private · Files Never Leave Your Device</span>
               </div>
 
-              <h1 className="home-hero-in font-display text-[2.68rem] sm:text-[3.62rem] lg:text-[4.15rem] font-extrabold tracking-[-0.035em] leading-[1.04] text-[#1d352a]">
+              <h1 className="home-hero-in font-display text-[2.25rem] sm:text-[3.15rem] lg:text-[3.65rem] xl:text-[4rem] font-extrabold tracking-[-0.035em] leading-[1.05] text-[#1d352a]">
                 Verify every millimeter before paper leaves the tray.
               </h1>
 
-              <p className="home-hero-in text-base sm:text-lg text-[#52685d] leading-[1.6] max-w-[54ch]">
-                Drop any PDF, Word (.docx), or Photo Lab image. Prepress opens a calm, dedicated Studio with millimeter overlays, 3D bound books, real-size desk proofing, and one-click Auto-Fix.
+              <p className="home-hero-in text-sm sm:text-base lg:text-[1.0625rem] text-[#52685d] leading-[1.6] max-w-[52ch] mx-auto lg:mx-0">
+                Inspect any PDF, Word (.docx), or Photo Lab image inside a calm, browser-local Studio with millimeter overlays, 3D bound books, real-size desk proofing, and one-click Auto-Fix.
               </p>
 
-              <div className="home-hero-in">
-                <LiquidUploadZone
-                  mode={settings.mode}
-                  onModeChange={(m) =>
-                    updateSettings(
-                      m === "photo"
-                        ? { mode: "photo", paperSizeId: "photo-4x6" }
-                        : { mode: "document", paperSizeId: "a4" }
-                    )
-                  }
-                  onDropFile={(f) => void handleFileIncoming(f, true)}
-                  onSampleReport={() => void loadSampleReport(true, "simulator")}
-                  onSamplePhoto={() => void loadSamplePhoto(true, "simulator")}
-                  isAnalyzing={isAnalyzing}
-                  errorMsg={errorMsg}
-                />
+              <div className="home-hero-in flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3 pt-1">
+                <a
+                  href="#quick-upload"
+                  className="inline-flex items-center justify-center gap-2 h-12 px-7 rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold text-sm sm:text-[15px] shadow-[0_10px_24px_-10px_rgba(234,88,12,0.65)] transition-colors pressable"
+                >
+                  <span>Get Started</span>
+                  <ArrowRight className="size-4" />
+                </a>
+                <Link
+                  href="/studio"
+                  className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-full bg-white hover:bg-[#ecfdf3] border border-[#cde0ca] hover:border-[#16a34a] text-[#1d352a] font-bold text-sm sm:text-[15px] shadow-2xs transition-colors pressable"
+                >
+                  <ScanLine className="size-4 text-[#16a34a]" />
+                  <span>Open Studio</span>
+                </Link>
+              </div>
+
+              <div className="home-hero-in flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 pt-1 text-xs font-semibold text-[#52685d]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Check className="size-3.5 text-[#16a34a] shrink-0" />
+                  <span>{p.starterDailyChecks} free checks / day</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Check className="size-3.5 text-[#16a34a] shrink-0" />
+                  <span>No sign-up required</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Check className="size-3.5 text-[#16a34a] shrink-0" />
+                  <span>PDF, Word &amp; Photo Lab</span>
+                </span>
               </div>
             </div>
 
@@ -279,6 +293,39 @@ export function HomeLanding() {
               />
             </div>
           </div>
+        </section>
+
+        <section
+          id="quick-upload"
+          className="scroll-mt-24 max-w-[920px] mx-auto px-5 sm:px-8 pt-4 pb-16 sm:pt-6 sm:pb-20"
+        >
+          <div className="text-center max-w-xl mx-auto mb-6 space-y-2">
+            <span className="font-measure text-xs font-bold uppercase tracking-wider text-[#16a34a]">
+              INSTANT LOCAL PREFLIGHT
+            </span>
+            <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-[-0.025em] text-[#1d352a]">
+              Drop your file to inspect it right away
+            </h2>
+            <p className="text-xs sm:text-sm text-[#52685d]">
+              Switch between Document Studio and Photo Lab below, or try a built-in sample in one click.
+            </p>
+          </div>
+
+          <LiquidUploadZone
+            mode={settings.mode}
+            onModeChange={(m) =>
+              updateSettings(
+                m === "photo"
+                  ? { mode: "photo", paperSizeId: "photo-4x6" }
+                  : { mode: "document", paperSizeId: "a4" }
+              )
+            }
+            onDropFile={(f) => void handleFileIncoming(f, true)}
+            onSampleReport={() => void loadSampleReport(true, "simulator")}
+            onSamplePhoto={() => void loadSamplePhoto(true, "simulator")}
+            isAnalyzing={isAnalyzing}
+            errorMsg={errorMsg}
+          />
         </section>
 
         <section className="max-w-[1360px] mx-auto px-5 sm:px-8 pb-20">
