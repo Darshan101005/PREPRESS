@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { Suspense } from "react";
+import { Analytics } from "@vercel/analytics/next";
 import { Bricolage_Grotesque, Plus_Jakarta_Sans, IBM_Plex_Mono } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PrepressProvider } from "@/context/prepress-context";
@@ -160,6 +161,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </PrepressProvider>
           </Suspense>
         </TooltipProvider>
+        <Analytics />
       </body>
     </html>
   );
