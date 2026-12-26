@@ -36,6 +36,10 @@ export interface SiteSettings {
     freePerCheck: number;
     paidPerCheck: number;
     redeemCost: number;
+    maxCheckoutCoinsMonthly: number;
+    maxCheckoutCoinsYearly: number;
+    coinValueInr: number;
+    coinValueUsd: number;
   };
   payments: {
     dodo: {
@@ -43,6 +47,18 @@ export interface SiteSettings {
       environment: "test_mode" | "live_mode";
       proProductId: string;
       businessProductId: string;
+      testProducts: {
+        proMonthly: string;
+        proYearly: string;
+        businessMonthly: string;
+        businessYearly: string;
+      };
+      liveProducts: {
+        proMonthly: string;
+        proYearly: string;
+        businessMonthly: string;
+        businessYearly: string;
+      };
     };
     disabledMessage: string;
   };
@@ -164,6 +180,10 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     freePerCheck: 3,
     paidPerCheck: 5,
     redeemCost: 15,
+    maxCheckoutCoinsMonthly: 10,
+    maxCheckoutCoinsYearly: 50,
+    coinValueInr: 1,
+    coinValueUsd: 0.01,
   },
   payments: {
     dodo: {
@@ -171,6 +191,18 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
       environment: "test_mode",
       proProductId: "",
       businessProductId: "",
+      testProducts: {
+        proMonthly: "",
+        proYearly: "",
+        businessMonthly: "",
+        businessYearly: "",
+      },
+      liveProducts: {
+        proMonthly: "",
+        proYearly: "",
+        businessMonthly: "",
+        businessYearly: "",
+      },
     },
     disabledMessage:
       "Online plan upgrades are currently paused while checkout is being configured. Please check back shortly.",
@@ -284,6 +316,14 @@ export function mergeSiteSettings(
       dodo: {
         ...DEFAULT_SITE_SETTINGS.payments.dodo,
         ...(s.payments?.dodo || {}),
+        testProducts: {
+          ...DEFAULT_SITE_SETTINGS.payments.dodo.testProducts,
+          ...(s.payments?.dodo?.testProducts || {}),
+        },
+        liveProducts: {
+          ...DEFAULT_SITE_SETTINGS.payments.dodo.liveProducts,
+          ...(s.payments?.dodo?.liveProducts || {}),
+        },
       },
     },
     tools,

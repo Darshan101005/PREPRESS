@@ -16,9 +16,10 @@ export function getPool(): Pool {
     if (!connectionString || connectionString.includes("[YOUR-DATABASE-PASSWORD]")) {
       throw new Error("DATABASE_URL is not configured with a valid password.");
     }
+    const caCert = process.env.DATABASE_CA_CERT?.trim();
     globalForPg.prepressPool = new Pool({
       connectionString,
-      ssl: { rejectUnauthorized: false },
+      ssl: caCert ? { rejectUnauthorized: true, ca: caCert } : { rejectUnauthorized: false },
       max: 3,
       idleTimeoutMillis: 5000,
       connectionTimeoutMillis: 10000,
@@ -238,6 +239,134 @@ async function runSchemaMigration(): Promise<void> {
     );
     CREATE INDEX IF NOT EXISTS idx_support_messages_created ON support_messages (created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_support_messages_status ON support_messages (status, created_at DESC);
+
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_started_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_expires_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS active_order_ref TEXT;
+
+    CREATE TABLE IF NOT EXISTS promo_codes (
+      id SERIAL PRIMARY KEY,
+      code TEXT UNIQUE NOT NULL,
+      description TEXT,
+      discount_type TEXT NOT NULL DEFAULT 'percent',
+      percent_value NUMERIC(6,2) NOT NULL DEFAULT 0,
+      max_discount_inr NUMERIC(10,2),
+      max_discount_usd NUMERIC(10,2),
+      fixed_amount_inr NUMERIC(10,2) NOT NULL DEFAULT 0,
+      fixed_amount_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
+      min_order_inr NUMERIC(10,2) NOT NULL DEFAULT 0,
+      min_order_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
+      applicable_plans TEXT NOT NULL DEFAULT 'all',
+      applicable_cycles TEXT NOT NULL DEFAULT 'all',
+      usage_limit INT,
+      per_user_limit INT DEFAULT 1,
+      used_count INT NOT NULL DEFAULT 0,
+      expires_at TIMESTAMPTZ,
+      is_active BOOLEAN NOT NULL DEFAULT true,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_promo_codes_code ON promo_codes (lower(code));
+
+    CREATE TABLE IF NOT EXISTS payment_orders (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      order_ref TEXT UNIQUE NOT NULL,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      user_email TEXT NOT NULL,
+      customer_name TEXT NOT NULL,
+      plan_tier TEXT NOT NULL,
+      billing_cycle TEXT NOT NULL,
+      currency TEXT NOT NULL,
+      base_amount NUMERIC(10,2) NOT NULL,
+      upgrade_credit NUMERIC(10,2) NOT NULL DEFAULT 0,
+      promo_code TEXT,
+      promo_discount NUMERIC(10,2) NOT NULL DEFAULT 0,
+      coins_used INT NOT NULL DEFAULT 0,
+      coins_discount NUMERIC(10,2) NOT NULL DEFAULT 0,
+      coins_status TEXT NOT NULL DEFAULT 'none',
+      promo_usage_recorded BOOLEAN NOT NULL DEFAULT false,
+      final_amount NUMERIC(10,2) NOT NULL,
+      tax_amount NUMERIC(10,2),
+      settlement_amount NUMERIC(10,2),
+      settlement_currency TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      status_reason TEXT,
+      error_code TEXT,
+      error_message TEXT,
+      gateway TEXT NOT NULL DEFAULT 'dodo',
+      gateway_env TEXT NOT NULL DEFAULT 'test_mode',
+      dodo_session_id TEXT,
+      dodo_payment_id TEXT,
+      dodo_customer_id TEXT,
+      dodo_discount_code TEXT,
+      dodo_invoice_id TEXT,
+      dodo_invoice_url TEXT,
+      checkout_url TEXT,
+      payment_method TEXT,
+      payment_method_type TEXT,
+      payment_provider TEXT,
+      card_network TEXT,
+      card_last_four TEXT,
+      card_type TEXT,
+      card_exp_month TEXT,
+      card_exp_year TEXT,
+      card_holder_name TEXT,
+      card_issuing_country TEXT,
+      billing_city TEXT,
+      billing_state TEXT,
+      billing_country TEXT,
+      billing_zipcode TEXT,
+      plan_activated_at TIMESTAMPTZ,
+      plan_expires_at TIMESTAMPTZ,
+      expires_at TIMESTAMPTZ,
+      paid_at TIMESTAMPTZ,
+      refund_id TEXT,
+      refund_status TEXT,
+      refunded_at TIMESTAMPTZ,
+      admin_note TEXT,
+      raw_payload JSONB,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_payment_orders_user ON payment_orders (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_payment_orders_status ON payment_orders (status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_payment_orders_dodo_session ON payment_orders (dodo_session_id);
+    CREATE INDEX IF NOT EXISTS idx_payment_orders_dodo_payment ON payment_orders (dodo_payment_id);
+    ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS upgrade_credit NUMERIC(10,2) NOT NULL DEFAULT 0;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_orders_one_active_pending
+      ON payment_orders (user_id)
+      WHERE status IN ('pending', 'processing');
+
+    CREATE TABLE IF NOT EXISTS webhook_events (
+      webhook_id TEXT PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      payment_id TEXT,
+      order_ref TEXT,
+      processed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS site_settings (
+      id INT PRIMARY KEY DEFAULT 1,
+      data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CONSTRAINT site_settings_singleton CHECK (id = 1)
+    );
+    INSERT INTO site_settings (id, data)
+    VALUES (1, '{}'::jsonb)
+    ON CONFLICT (id) DO NOTHING;
+
+    DO $$
+    DECLARE
+      tbl RECORD;
+    BEGIN
+      FOR tbl IN
+        SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+      LOOP
+        EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl.tablename);
+        EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon, authenticated', tbl.tablename);
+      END LOOP;
+      REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
+    END $$;
   `);
 }
 

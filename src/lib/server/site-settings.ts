@@ -21,6 +21,8 @@ async function ensureSiteSettingsTable(): Promise<void> {
     INSERT INTO site_settings (id, data)
     VALUES (1, '{}'::jsonb)
     ON CONFLICT (id) DO NOTHING;
+    ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;
+    REVOKE ALL ON TABLE public.site_settings FROM anon, authenticated;
   `);
   tableEnsured = true;
 }

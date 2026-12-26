@@ -4,6 +4,16 @@ import { GREEN_COIN_REDEEM_COST, normalizePlanTier, PlanTier, PricingCurrency } 
 
 export type { PlanTier, PricingCurrency };
 
+export interface PendingOrderNotice {
+  orderRef: string;
+  planTier: "pro" | "business";
+  billingCycle: "monthly" | "yearly";
+  finalAmount: number;
+  currency: "INR" | "USD";
+  status: "pending" | "processing";
+  expiresAt: string | null;
+}
+
 export interface UsageState {
   dateKey: string;
   dailyChecksUsed: number;
@@ -14,6 +24,12 @@ export interface UsageState {
   totalChecksLifetime: number;
   totalSheetsSaved: number;
   planTier: PlanTier;
+  billingCycle: "monthly" | "yearly";
+  planExpiresAt: string | null;
+  activePlanPaidAmount: number;
+  activePlanBaseAmount: number;
+  activePlanCurrency: PricingCurrency | null;
+  pendingOrder: PendingOrderNotice | null;
   calibratedPxPerMm: number | null;
   userEmail: string | null;
   userName: string | null;
@@ -41,6 +57,12 @@ export function getDefaultUsageState(): UsageState {
     totalChecksLifetime: 0,
     totalSheetsSaved: 0,
     planTier: "free",
+    billingCycle: "monthly",
+    planExpiresAt: null,
+    activePlanPaidAmount: 0,
+    activePlanBaseAmount: 0,
+    activePlanCurrency: null,
+    pendingOrder: null,
     calibratedPxPerMm: null,
     userEmail: null,
     userName: null,
@@ -99,6 +121,12 @@ export function applyServerQuotaToUsage(
   prev: UsageState,
   server: {
     planTier: string;
+    billingCycle?: "monthly" | "yearly";
+    planExpiresAt?: string | null;
+    activePlanPaidAmount?: number;
+    activePlanBaseAmount?: number;
+    activePlanCurrency?: PricingCurrency | null;
+    pendingOrder?: PendingOrderNotice | null;
     period: "day" | "month";
     limit: number;
     used: number;
@@ -118,6 +146,12 @@ export function applyServerQuotaToUsage(
     ...prev,
     dateKey: server.dayKey,
     planTier: normalizePlanTier(server.planTier),
+    billingCycle: server.billingCycle === "yearly" ? "yearly" : "monthly",
+    planExpiresAt: server.planExpiresAt ?? null,
+    activePlanPaidAmount: Number(server.activePlanPaidAmount || 0),
+    activePlanBaseAmount: Number(server.activePlanBaseAmount || 0),
+    activePlanCurrency: server.activePlanCurrency ?? null,
+    pendingOrder: server.pendingOrder ?? null,
     period: server.period,
     dailyFreeLimit: server.limit,
     dailyChecksUsed: server.used,
