@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Prepress — Browser-Private Print Preflight & Commercial CMYK Suite",
+    name: "Prepress",
     short_name: "Prepress",
     description:
       "Verify PDF margins, Word (.docx) binding clearances, 300 DPI Photo Lab crops, CMYK soft-proofing, bleed marks, and 3D bound books 100% locally in your browser.",

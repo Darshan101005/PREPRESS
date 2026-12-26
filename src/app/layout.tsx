@@ -46,6 +46,11 @@ export const metadata: Metadata = {
   description:
     "Check PDF margins, Word (.docx) spiral & thesis binding gutters, 300 DPI Photo Lab crops, RGB to CMYK, Ink TAC, Bleed & Crop Marks, Booklet Imposition, and Book Spine width 100% inside your browser with zero file uploads.",
   applicationName: "Prepress",
+  appleWebApp: {
+    capable: true,
+    title: "Prepress",
+    statusBarStyle: "default",
+  },
   authors: [{ name: "Prepress", url: SITE_URL }],
   creator: "Prepress",
   publisher: "Prepress",
