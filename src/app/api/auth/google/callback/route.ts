@@ -5,6 +5,7 @@ import {
   createUserSession,
   getCurrentUser,
   getViewerTimeZoneFromCookies,
+  signPendingUser2fa,
   USER_SESSION_COOKIE,
 } from "@/lib/server/auth";
 import {
@@ -94,7 +95,7 @@ export async function GET(req: NextRequest) {
       .slice(0, 80)
       .toUpperCase();
 
-    if (!googleSub || !googleEmail || profile.email_verified === false) {
+    if (!googleSub || !googleEmail || profile.email_verified !== true) {
       return NextResponse.redirect(new URL(`${failTarget}?error=google_unverified_email`, appUrl));
     }
 
@@ -133,9 +134,10 @@ export async function GET(req: NextRequest) {
     let userId: string | null = null;
     let userName = googleName;
     let userEmail = googleEmail;
+    let requiresTotp = false;
 
     const byGoogle = await pool.query(
-      `SELECT u.id, u.email, u.name, u.banned
+      `SELECT u.id, u.email, u.name, u.banned, u.totp_enabled
        FROM user_identities ui
        JOIN users u ON u.id = ui.user_id
        WHERE ui.provider = 'google' AND ui.provider_user_id = $1
@@ -150,14 +152,20 @@ export async function GET(req: NextRequest) {
       userId = byGoogle.rows[0].id;
       userEmail = byGoogle.rows[0].email;
       userName = byGoogle.rows[0].name;
+      requiresTotp = Boolean(byGoogle.rows[0].totp_enabled);
     } else {
       const byEmail = await pool.query(
-        `SELECT id, email, name, banned FROM users WHERE lower(email) = lower($1) LIMIT 1`,
+        `SELECT id, email, name, banned, totp_enabled, password_hash FROM users WHERE lower(email) = lower($1) LIMIT 1`,
         [googleEmail]
       );
       if (byEmail.rows.length > 0) {
         if (byEmail.rows[0].banned) {
           return NextResponse.redirect(new URL(`/auth?error=account_blocked`, appUrl));
+        }
+        if (byEmail.rows[0].totp_enabled) {
+          const res = NextResponse.redirect(new URL(`/auth?error=google_2fa_link_required`, appUrl));
+          res.cookies.delete("pp_google_state");
+          return res;
         }
         userId = byEmail.rows[0].id;
         userEmail = byEmail.rows[0].email;
@@ -188,6 +196,20 @@ export async function GET(req: NextRequest) {
          DO UPDATE SET provider_user_id = EXCLUDED.provider_user_id, provider_email = EXCLUDED.provider_email`,
         [userId, googleSub, googleEmail]
       );
+    }
+
+    if (requiresTotp && userId) {
+      const pendingToken = signPendingUser2fa(userId);
+      const res = NextResponse.redirect(new URL(`/auth?step=2fa`, appUrl));
+      res.cookies.delete("pp_google_state");
+      res.cookies.set("pp_user_2fa", pendingToken, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 300,
+      });
+      return res;
     }
 
     const ua = req.headers.get("user-agent") || "";

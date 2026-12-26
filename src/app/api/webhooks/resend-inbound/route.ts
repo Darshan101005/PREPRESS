@@ -1,8 +1,17 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
+import { ensureSchema, getPool, isDatabaseConfigured } from "@/lib/server/db";
 
 const FORWARD_TO_EMAIL = "support.prepress@gmail.com";
+
+function sanitizeInboundHtml(raw: string): string {
+  return raw
+    .replace(/<(script|iframe|object|embed|style|link|meta|base|form)[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(script|iframe|object|embed|style|link|meta|base|form)[^>]*\/?>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href|src)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, '$1="#"');
+}
 
 interface ResendReceivedWebhookPayload {
   type?: string;
@@ -70,9 +79,33 @@ export async function POST(req: NextRequest) {
 
   const rawBody = await req.text();
   const webhookSecret = process.env.RESEND_WEBHOOK_SECRET?.trim();
+  if (!webhookSecret) {
+    return NextResponse.json(
+      { error: "Webhook signing secret is not configured." },
+      { status: 503 }
+    );
+  }
 
-  if (webhookSecret && !verifyResendWebhookSignature(rawBody, req, webhookSecret)) {
+  if (!verifyResendWebhookSignature(rawBody, req, webhookSecret)) {
     return NextResponse.json({ error: "Invalid webhook signature." }, { status: 401 });
+  }
+
+  const svixId = req.headers.get("svix-id")?.trim();
+  if (svixId && isDatabaseConfigured()) {
+    try {
+      await ensureSchema();
+      const pool = getPool();
+      const dup = await pool.query(
+        `INSERT INTO webhook_events (webhook_id, event_type)
+         VALUES ($1, 'resend.email.received')
+         ON CONFLICT (webhook_id) DO NOTHING
+         RETURNING webhook_id`,
+        [`resend:${svixId}`]
+      );
+      if (dup.rows.length === 0) {
+        return NextResponse.json({ ok: true, duplicate: true });
+      }
+    } catch {}
   }
 
   let payload: ResendReceivedWebhookPayload | null = null;
@@ -114,10 +147,10 @@ export async function POST(req: NextRequest) {
     } catch {}
   }
 
-  const safeContent = bodyHtml
-    ? bodyHtml
-    : bodyText
-      ? `<pre style="white-space:pre-wrap;font-family:inherit;font-size:14px;color:#1d352a;margin:0;">${escapeHtml(bodyText)}</pre>`
+  const safeContent = bodyText
+    ? `<pre style="white-space:pre-wrap;font-family:inherit;font-size:14px;color:#1d352a;margin:0;">${escapeHtml(bodyText)}</pre>`
+    : bodyHtml
+      ? sanitizeInboundHtml(bodyHtml)
       : `<p style="font-size:14px;color:#52685d;margin:0;">Open this message in Resend Inboxes to view the full body and attachments.</p>`;
 
   const inboxUrl = "https://resend.com/inboxes/support@tryprepress.xyz";

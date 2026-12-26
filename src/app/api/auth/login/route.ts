@@ -59,8 +59,8 @@ export async function POST(req: NextRequest) {
     if (adminValid) {
       if (!adminRow.is_active) {
         return NextResponse.json(
-          { error: "This account is currently paused." },
-          { status: 403 }
+          { error: "Invalid email or password." },
+          { status: 401 }
         );
       }
 

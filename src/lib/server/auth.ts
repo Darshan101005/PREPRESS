@@ -12,7 +12,12 @@ export const DEVICE_ID_COOKIE = "pp_did";
 export const TZ_COOKIE = "pp_tz";
 
 function getSecret(): string {
-  return process.env.AUTH_SECRET?.trim() || "prepress-dev-secret-change-in-env";
+  const s = process.env.AUTH_SECRET?.trim();
+  if (s && s.length >= 16) return s;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("AUTH_SECRET must be configured in production.");
+  }
+  return "prepress-dev-secret-change-in-env";
 }
 
 export function hashToken(raw: string): string {
@@ -40,6 +45,9 @@ export interface AuthUserRecord {
   billingCycle: string;
   monthlyRunsUsed: number;
   monthlyCycleStart: string;
+  planStartedAt: string | null;
+  planExpiresAt: string | null;
+  activeOrderRef: string | null;
   greenCoins: number;
   bonusRuns: number;
   timezone: string;
@@ -106,7 +114,8 @@ export async function getCurrentUser(): Promise<AuthUserRecord | null> {
 
     const res = await pool.query(
       `SELECT u.id, u.email, u.name, u.password_hash, u.email_verified, u.plan_tier, u.billing_cycle,
-              u.monthly_runs_used, u.monthly_cycle_start, u.green_coins, u.bonus_runs,
+              u.monthly_runs_used, u.monthly_cycle_start, u.plan_started_at, u.plan_expires_at, u.active_order_ref,
+              u.green_coins, u.bonus_runs,
               u.timezone, u.banned, u.ban_reason, u.totp_enabled, u.created_at,
               gi.provider_email AS google_email
        FROM user_sessions s
@@ -121,15 +130,41 @@ export async function getCurrentUser(): Promise<AuthUserRecord | null> {
     const r = res.rows[0];
     if (r.banned) return null;
 
+    const rawTier = normalizePlanTier(r.plan_tier);
+    const expMs = r.plan_expires_at ? Date.parse(r.plan_expires_at) : NaN;
+    const isExpiredPaid =
+      (rawTier === "pro" || rawTier === "business") &&
+      Number.isFinite(expMs) &&
+      Date.now() >= expMs;
+
+    if (isExpiredPaid) {
+      await pool
+        .query(
+          `UPDATE users
+           SET plan_tier = 'free',
+               billing_cycle = 'monthly',
+               monthly_runs_used = 0,
+               plan_expires_at = NULL,
+               active_order_ref = NULL,
+               updated_at = now()
+           WHERE id = $1 AND plan_expires_at IS NOT NULL AND plan_expires_at <= now()`,
+          [r.id]
+        )
+        .catch(() => {});
+    }
+
     return {
       id: r.id,
       email: r.email,
       name: String(r.name || "").trim().toUpperCase(),
       emailVerified: Boolean(r.email_verified),
-      planTier: normalizePlanTier(r.plan_tier),
-      billingCycle: r.billing_cycle || "monthly",
-      monthlyRunsUsed: Number(r.monthly_runs_used || 0),
+      planTier: isExpiredPaid ? "free" : rawTier,
+      billingCycle: isExpiredPaid ? "monthly" : r.billing_cycle || "monthly",
+      monthlyRunsUsed: isExpiredPaid ? 0 : Number(r.monthly_runs_used || 0),
       monthlyCycleStart: r.monthly_cycle_start,
+      planStartedAt: isExpiredPaid ? null : r.plan_started_at || null,
+      planExpiresAt: isExpiredPaid ? null : r.plan_expires_at || null,
+      activeOrderRef: isExpiredPaid ? null : r.active_order_ref || null,
       greenCoins: Number(r.green_coins || 0),
       bonusRuns: Number(r.bonus_runs || 0),
       timezone: r.timezone || "UTC",

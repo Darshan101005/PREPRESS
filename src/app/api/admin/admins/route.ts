@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSchema, getPool } from "@/lib/server/db";
-import { getCurrentAdmin, hashPassword, isSuperAdminRole } from "@/lib/server/auth";
+import {
+  ADMIN_SESSION_COOKIE,
+  getCurrentAdmin,
+  hashPassword,
+  hashToken,
+  isSuperAdminRole,
+} from "@/lib/server/auth";
 
 export async function GET() {
   const admin = await getCurrentAdmin();
@@ -136,6 +142,17 @@ export async function PATCH(req: NextRequest) {
       `UPDATE admin_users SET password_hash = $1, updated_at = now() WHERE id = $2`,
       [hash, targetId]
     );
+    if (isSelf) {
+      const currentRaw = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
+      if (currentRaw) {
+        await pool.query(
+          `DELETE FROM admin_sessions WHERE admin_id = $1 AND token_hash <> $2`,
+          [targetId, hashToken(currentRaw)]
+        );
+      }
+    } else {
+      await pool.query(`DELETE FROM admin_sessions WHERE admin_id = $1`, [targetId]);
+    }
   }
 
   return NextResponse.json({ ok: true });

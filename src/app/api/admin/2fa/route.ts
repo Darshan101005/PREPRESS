@@ -6,6 +6,7 @@ import {
   ADMIN_SESSION_COOKIE,
   createAdminSession,
   getCurrentAdmin,
+  hashToken,
   verifyPendingAdmin2fa,
 } from "@/lib/server/auth";
 import { generateTotpSecret, otpauthURL, verifyTotp } from "@/lib/server/totp";
@@ -77,6 +78,12 @@ export async function POST(req: NextRequest) {
   if (!admin) return NextResponse.json({ error: "Admin authorization required." }, { status: 401 });
 
   if (body.action === "setup") {
+    if (admin.totpEnabled) {
+      return NextResponse.json(
+        { error: "Admin 2FA is already enabled. Verify your current authenticator code to disable it first." },
+        { status: 400 }
+      );
+    }
     const secret = generateTotpSecret();
     const uri = otpauthURL(secret, admin.email, "Prepress Admin");
     const qrDataUrl = await QRCode.toDataURL(uri, { width: 220, margin: 1 });
@@ -88,6 +95,9 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.action === "enable") {
+    if (admin.totpEnabled) {
+      return NextResponse.json({ error: "Admin 2FA is already active." }, { status: 400 });
+    }
     const row = await pool.query(`SELECT totp_pending_secret FROM admin_users WHERE id = $1`, [
       admin.id,
     ]);
@@ -103,10 +113,30 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.action === "disable") {
+    const row = await pool.query(
+      `SELECT totp_secret, totp_enabled FROM admin_users WHERE id = $1`,
+      [admin.id]
+    );
+    const existing = row.rows[0];
+    if (existing?.totp_enabled && existing?.totp_secret) {
+      if (!verifyTotp(existing.totp_secret, body.code || "")) {
+        return NextResponse.json(
+          { error: "Enter a valid 6-digit authenticator code to disable Admin 2FA." },
+          { status: 400 }
+        );
+      }
+    }
     await pool.query(
       `UPDATE admin_users SET totp_enabled = false, totp_secret = NULL, totp_pending_secret = NULL, updated_at = now() WHERE id = $1`,
       [admin.id]
     );
+    const currentRaw = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
+    if (currentRaw) {
+      await pool.query(
+        `DELETE FROM admin_sessions WHERE admin_id = $1 AND token_hash <> $2`,
+        [admin.id, hashToken(currentRaw)]
+      );
+    }
     return NextResponse.json({ ok: true, enabled: false });
   }
 

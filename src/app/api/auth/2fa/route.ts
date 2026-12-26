@@ -4,6 +4,7 @@ import { ensureSchema, getPool, isDatabaseConfigured } from "@/lib/server/db";
 import {
   createUserSession,
   getCurrentUser,
+  hashToken,
   USER_SESSION_COOKIE,
   verifyPendingUser2fa,
 } from "@/lib/server/auth";
@@ -80,6 +81,12 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
 
   if (body.action === "setup") {
+    if (user.totpEnabled) {
+      return NextResponse.json(
+        { error: "Two-factor authentication is already enabled. Disable it with your current authenticator code first." },
+        { status: 400 }
+      );
+    }
     const secret = generateTotpSecret();
     const uri = otpauthURL(secret, user.email, "Prepress");
     const qrDataUrl = await QRCode.toDataURL(uri, { width: 220, margin: 1 });
@@ -91,6 +98,9 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.action === "enable") {
+    if (user.totpEnabled) {
+      return NextResponse.json({ error: "Two-factor authentication is already active." }, { status: 400 });
+    }
     const row = await pool.query(`SELECT totp_pending_secret FROM users WHERE id = $1`, [user.id]);
     const pendingSecret = row.rows[0]?.totp_pending_secret as string | null;
     if (!pendingSecret || !verifyTotp(pendingSecret, body.code || "")) {
@@ -104,10 +114,27 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.action === "disable") {
+    const row = await pool.query(`SELECT totp_secret, totp_enabled FROM users WHERE id = $1`, [user.id]);
+    const existing = row.rows[0];
+    if (existing?.totp_enabled && existing?.totp_secret) {
+      if (!verifyTotp(existing.totp_secret, body.code || "")) {
+        return NextResponse.json(
+          { error: "Enter a valid 6-digit code from your authenticator app to turn off 2FA." },
+          { status: 400 }
+        );
+      }
+    }
     await pool.query(
       `UPDATE users SET totp_enabled = false, totp_secret = NULL, totp_pending_secret = NULL, updated_at = now() WHERE id = $1`,
       [user.id]
     );
+    const currentRaw = req.cookies.get(USER_SESSION_COOKIE)?.value;
+    if (currentRaw) {
+      await pool.query(
+        `DELETE FROM user_sessions WHERE user_id = $1 AND token_hash <> $2`,
+        [user.id, hashToken(currentRaw)]
+      );
+    }
     return NextResponse.json({ ok: true, enabled: false });
   }
 

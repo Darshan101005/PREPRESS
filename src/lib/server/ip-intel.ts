@@ -70,32 +70,36 @@ export function extractClientIPs(req: NextRequest | Request): {
   ipv6: string | null;
 } {
   const headers = req.headers;
-  const candidates: string[] = [];
 
-  const vercelFwd = headers.get("x-vercel-forwarded-for");
-  if (vercelFwd) candidates.push(...vercelFwd.split(","));
-
-  const cfIp = headers.get("cf-connecting-ip");
-  if (cfIp) candidates.push(cfIp);
-
-  const realIp = headers.get("x-real-ip");
-  if (realIp) candidates.push(realIp);
-
-  const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) candidates.push(...forwarded.split(","));
-
-  let ipv4: string | null = null;
-  let ipv6: string | null = null;
-
-  for (const raw of candidates) {
-    const clean = normalizeIp(raw);
-    if (!clean) continue;
-    if (isIPv4(clean) && !ipv4) ipv4 = clean;
-    else if (clean.includes(":") && !ipv6) ipv6 = clean;
-    if (ipv4 && ipv6) break;
+  if (process.env.VERCEL) {
+    const vercelFwd = headers.get("x-vercel-forwarded-for");
+    if (vercelFwd) {
+      for (const raw of vercelFwd.split(",")) {
+        const clean = normalizeIp(raw);
+        if (!clean) continue;
+        return isIPv4(clean) ? { ipv4: clean, ipv6: null } : { ipv4: null, ipv6: clean };
+      }
+    }
+    return { ipv4: null, ipv6: null };
   }
 
-  return { ipv4, ipv6 };
+  const orderedSources: (string | null)[] = [
+    headers.get("x-vercel-forwarded-for"),
+    headers.get("cf-connecting-ip"),
+    headers.get("x-real-ip"),
+    headers.get("x-forwarded-for"),
+  ];
+
+  for (const src of orderedSources) {
+    if (!src) continue;
+    for (const raw of src.split(",")) {
+      const clean = normalizeIp(raw);
+      if (!clean) continue;
+      return isIPv4(clean) ? { ipv4: clean, ipv6: null } : { ipv4: null, ipv6: clean };
+    }
+  }
+
+  return { ipv4: null, ipv6: null };
 }
 
 export function extractClientIP(req: NextRequest | Request): string | null {
@@ -280,14 +284,14 @@ export async function lookupGeoIp(req: NextRequest | Request): Promise<GeoIpDeta
       ...cached.data,
       ipv4: ipv4 || cached.data.ipv4,
       ipv6: ipv6 || cached.data.ipv6,
-      countryCode: cached.data.countryCode || vercelGeo.countryCode,
-      country: cached.data.country || vercelGeo.country,
-      city: cached.data.city || vercelGeo.city,
-      region: cached.data.region || vercelGeo.region,
-      latitude: cached.data.latitude ?? vercelGeo.latitude,
-      longitude: cached.data.longitude ?? vercelGeo.longitude,
-      postal: cached.data.postal || vercelGeo.postal,
-      timezoneId: cached.data.timezoneId || vercelGeo.timezoneId,
+      countryCode: vercelGeo.countryCode || cached.data.countryCode,
+      country: vercelGeo.country || cached.data.country,
+      city: vercelGeo.city || cached.data.city,
+      region: vercelGeo.region || cached.data.region,
+      latitude: vercelGeo.latitude ?? cached.data.latitude,
+      longitude: vercelGeo.longitude ?? cached.data.longitude,
+      postal: vercelGeo.postal || cached.data.postal,
+      timezoneId: vercelGeo.timezoneId || cached.data.timezoneId,
     };
   }
 
@@ -321,9 +325,9 @@ export async function lookupGeoIp(req: NextRequest | Request): Promise<GeoIpDeta
   const vpn = (ipapi?.vpn as Record<string, unknown> | undefined) ?? undefined;
 
   const resolvedCountryCode =
-    ((ipwho?.country_code as string) ||
+    (vercelGeo.countryCode ||
+      (ipwho?.country_code as string) ||
       (location?.country_code as string) ||
-      vercelGeo.countryCode ||
       "")
       .trim()
       .toUpperCase() || null;
@@ -333,13 +337,13 @@ export async function lookupGeoIp(req: NextRequest | Request): Promise<GeoIpDeta
     ipv6,
     continent: (ipwho?.continent as string) || (location?.continent as string) || null,
     country:
+      vercelGeo.country ||
       (ipwho?.country as string) ||
       (location?.country as string) ||
-      vercelGeo.country ||
       countryNameFromCode(resolvedCountryCode),
     countryCode: resolvedCountryCode,
-    region: (ipwho?.region as string) || (location?.state as string) || vercelGeo.region,
-    city: (ipwho?.city as string) || (location?.city as string) || vercelGeo.city,
+    region: vercelGeo.region || (ipwho?.region as string) || (location?.state as string) || null,
+    city: vercelGeo.city || (ipwho?.city as string) || (location?.city as string) || null,
     latitude:
       typeof ipwho?.latitude === "number"
         ? ipwho.latitude

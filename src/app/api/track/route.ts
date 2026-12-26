@@ -90,15 +90,26 @@ export async function POST(req: NextRequest) {
       ]
     );
 
-    if (body.eventType && body.eventType !== "page_view") {
+    const ALLOWED_TRACK_EVENTS = new Set([
+      "page_view",
+      "studio_open",
+      "tool_open",
+      "sample_load",
+      "autofix_export",
+      "tool_export",
+    ]);
+    const cleanEventType =
+      body.eventType && ALLOWED_TRACK_EVENTS.has(body.eventType) ? body.eventType : null;
+
+    if (cleanEventType && cleanEventType !== "page_view") {
       void recordActivityEvent({
         req,
         userId: user?.id || null,
         email: user?.email || null,
         visitorId: cookieDid,
         deviceHash: body.deviceHash || null,
-        eventType: body.eventType,
-        toolSlug: body.toolSlug || null,
+        eventType: cleanEventType,
+        toolSlug: body.toolSlug ? String(body.toolSlug).slice(0, 64) : null,
         path,
         referrer: referrerHost,
       });
