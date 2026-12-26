@@ -4,6 +4,7 @@ import { getCurrentAdmin, getCurrentUser } from "@/lib/server/auth";
 import { DodoEnv, fetchDodoPaymentInvoicePdf } from "@/lib/server/dodo";
 import { formatCurrencyAmount, formatPaymentMethodLabel } from "@/lib/payment-format";
 import { escapeHtml, normalizeOrderRow } from "@/lib/server/payments";
+import { getPublicEmailLogoUrl } from "@/lib/server/email";
 
 export async function GET(
   _req: NextRequest,
@@ -66,6 +67,7 @@ export async function GET(
   const safeMethod = escapeHtml(formatPaymentMethodLabel(order));
   const safeTxnId = escapeHtml(order.dodo_payment_id || order.order_ref);
   const safePromo = escapeHtml(order.promo_code);
+  const logoUrl = escapeHtml(getPublicEmailLogoUrl());
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -91,9 +93,12 @@ export async function GET(
 <body>
   <div class="card">
     <div class="top">
-      <div>
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;opacity:0.9;">Prepress Billing Receipt</div>
-        <div style="font-size:22px;font-weight:800;margin-top:4px;">${safeRef}</div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <img src="${logoUrl}" width="40" height="40" alt="Prepress" style="display:block;width:40px;height:40px;background:#fff;padding:3px;border-radius:10px;" />
+        <div>
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;opacity:0.9;">Prepress Billing Receipt</div>
+          <div style="font-size:22px;font-weight:800;margin-top:4px;">${safeRef}</div>
+        </div>
       </div>
       <div style="text-align:right;font-size:12px;font-weight:700;">Status: ${escapeHtml(order.status.toUpperCase())}</div>
     </div>
@@ -121,7 +126,8 @@ export async function GET(
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+      "Content-Security-Policy":
+        "default-src 'none'; img-src 'self' https://tryprepress.xyz data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
       "Cache-Control": "private, max-age=300",
     },
   });

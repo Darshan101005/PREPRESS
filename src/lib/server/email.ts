@@ -78,16 +78,25 @@ function renderMetadataCard(meta: EmailContextMeta, heading: string): string {
   </table>`;
 }
 
+export function getPublicEmailLogoUrl(): string {
+  const raw = (process.env.NEXT_PUBLIC_APP_URL || "https://tryprepress.xyz").trim().replace(/\/$/, "");
+  const isPublicHttps =
+    raw.startsWith("https://") &&
+    !raw.includes("localhost") &&
+    !raw.includes("127.0.0.1");
+  const origin = isPublicHttps ? raw : "https://tryprepress.xyz";
+  return `${origin}/assets/prepress-logo.png`;
+}
+
 function renderEmailBrandHeader(subtitle: string): string {
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://tryprepress.xyz").replace(/\/$/, "");
-  const logoUrl = `${appUrl}/assets/prepress-logo.png`;
+  const logoUrl = getPublicEmailLogoUrl();
   return `
   <tr>
     <td style="padding:28px 36px 20px 36px;border-bottom:1px solid #edf3eb;">
       <table role="presentation" cellpadding="0" cellspacing="0">
         <tr>
-          <td style="vertical-align:middle;padding-right:10px;">
-            <img src="${escapeHtml(logoUrl)}" width="36" height="36" alt="Prepress" style="display:block;border:0;outline:none;text-decoration:none;" />
+          <td style="vertical-align:middle;padding-right:12px;">
+            <img src="${escapeHtml(logoUrl)}" width="38" height="38" alt="Prepress" style="display:block;width:38px;height:38px;border-radius:8px;border:0;outline:none;text-decoration:none;" />
           </td>
           <td style="vertical-align:middle;">
             <div style="font-size:21px;font-weight:800;color:#1d352a;letter-spacing:-0.02em;line-height:1.1;">Prepress</div>

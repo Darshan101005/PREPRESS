@@ -7,7 +7,7 @@ import {
   getDodoCheckoutSession,
   getDodoPayment,
 } from "./dodo";
-import { sendTransactionalEmail } from "./email";
+import { getPublicEmailLogoUrl, sendTransactionalEmail } from "./email";
 import {
   formatCurrencyAmount,
   formatPaymentMethodLabel,
@@ -139,13 +139,23 @@ function buildReceiptEmailHtml(params: {
   expiresDate: string;
   invoiceLink: string;
 }): string {
+  const logoUrl = getPublicEmailLogoUrl();
   return `<!DOCTYPE html>
 <html>
 <body style="margin:0;padding:24px;background:#f7faf5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1d352a;">
   <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #dce7d8;border-radius:16px;overflow:hidden;">
     <div style="padding:20px 24px;background:#16a34a;color:#ffffff;">
-      <div style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;opacity:0.9;">Prepress Billing Receipt</div>
-      <div style="font-size:22px;font-weight:800;margin-top:4px;">Payment Confirmed</div>
+      <table role="presentation" cellpadding="0" cellspacing="0">
+        <tr>
+          <td style="vertical-align:middle;padding-right:12px;">
+            <img src="${escapeHtml(logoUrl)}" width="38" height="38" alt="Prepress" style="display:block;width:38px;height:38px;background:#ffffff;padding:3px;border-radius:10px;border:0;" />
+          </td>
+          <td style="vertical-align:middle;">
+            <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;opacity:0.9;">Prepress Billing Receipt</div>
+            <div style="font-size:22px;font-weight:800;margin-top:2px;">Payment Confirmed</div>
+          </td>
+        </tr>
+      </table>
     </div>
     <div style="padding:24px;font-size:14px;line-height:1.6;">
       <p style="margin:0 0 14px;">Hi ${escapeHtml(params.name)},</p>

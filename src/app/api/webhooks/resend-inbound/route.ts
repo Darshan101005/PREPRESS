@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { ensureSchema, getPool, isDatabaseConfigured } from "@/lib/server/db";
+import { getPublicEmailLogoUrl } from "@/lib/server/email";
 
 const FORWARD_TO_EMAIL = "support.prepress@gmail.com";
 
@@ -154,12 +155,20 @@ export async function POST(req: NextRequest) {
       : `<p style="font-size:14px;color:#52685d;margin:0;">Open this message in Resend Inboxes to view the full body and attachments.</p>`;
 
   const inboxUrl = "https://resend.com/inboxes/support@tryprepress.xyz";
+  const logoUrl = getPublicEmailLogoUrl();
   const forwardedHtml = `<!DOCTYPE html>
 <html lang="en">
 <body style="margin:0;padding:24px;background-color:#f7faf5;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;color:#1d352a;">
   <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #dce7d8;border-radius:16px;overflow:hidden;">
     <div style="padding:18px 24px;background:#f7faf5;border-bottom:1px solid #dce7d8;font-size:12px;color:#52685d;">
-      <div style="font-weight:800;color:#1d352a;font-size:14px;margin-bottom:6px;">Forwarded Support Email</div>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:8px;">
+        <tr>
+          <td style="vertical-align:middle;padding-right:10px;">
+            <img src="${escapeHtml(logoUrl)}" width="28" height="28" alt="Prepress" style="display:block;width:28px;height:28px;border:0;" />
+          </td>
+          <td style="vertical-align:middle;font-weight:800;color:#1d352a;font-size:14px;">Prepress · Forwarded Support Email</td>
+        </tr>
+      </table>
       <div><strong>From:</strong> ${escapeHtml(from)}</div>
       <div><strong>To:</strong> ${escapeHtml(to.join(", ") || "support@tryprepress.xyz")}</div>
       <div><strong>Subject:</strong> ${escapeHtml(subject)}</div>
