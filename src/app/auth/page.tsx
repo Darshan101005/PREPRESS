@@ -34,6 +34,8 @@ const ERROR_COPY: Record<string, string> = {
   google_token_failed: "Could not complete Google authentication. Please try again.",
   google_profile_failed: "Could not read your Google profile. Please try again.",
   google_unverified_email: "Your Google account email must be verified to continue.",
+  google_2fa_link_required:
+    "This account has Two-Factor Authentication enabled. Sign in with your password and 2FA code, then link Google in Profile → Connected Logins.",
   account_blocked: "This account has been suspended by an administrator.",
   signups_paused: "New account registrations are temporarily paused by the administrator.",
   google_callback_error: "An unexpected error occurred during Google sign-in.",
@@ -320,6 +322,12 @@ export default function AuthPage() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("mode") === "signup") setTab("signup");
     else if (params.get("mode") === "login") setTab("login");
+    if (params.get("step") === "2fa") {
+      setTab("login");
+      setTwoFaIsAdmin(false);
+      setStep("2fa");
+      setInfoMsg("Enter your 6-digit authenticator code to finish signing in with Google.");
+    }
     const errKey = params.get("error");
     if (errKey) {
       setErrorMsg(ERROR_COPY[errKey] || "Authentication could not be completed.");

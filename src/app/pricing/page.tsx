@@ -1,20 +1,38 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, Lock, Minus, Rocket, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, Clock, Lock, Minus, Rocket, ShieldCheck } from "lucide-react";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { usePrepress } from "@/context/prepress-context";
 import { Button } from "@/components/ui/button";
 import { Shimmer } from "@/components/ui/shimmer";
 import { PLAN_SPECS } from "@/lib/plans";
 import { computePlanPricing } from "@/lib/site-settings-types";
+import { ActivePlanState, evaluatePlanTransition } from "@/lib/plan-upgrade";
+import { formatCurrencyAmount } from "@/lib/payment-format";
+import {
+  CheckoutStatusModal,
+  PricingCheckoutModal,
+} from "@/components/pricing-checkout-modal";
 
 export default function PricingPage() {
-  const { usage, hydrated, siteSettings, settingsLoaded, showToast } = usePrepress();
+  const { usage, hydrated, siteSettings, settingsLoaded, refreshServerUsage } = usePrepress();
   const [annual, setAnnual] = useState(false);
-  const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
+  const [checkoutPlan, setCheckoutPlan] = useState<"pro" | "business" | null>(null);
+  const [statusOrderRef, setStatusOrderRef] = useState<string | null>(null);
+  const [statusCancelled, setStatusCancelled] = useState(false);
   const [banner, setBanner] = useState<{ type: "ok" | "warn"; text: string } | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ck = params.get("checkout");
+    const order = params.get("order");
+    if (order && (ck === "return" || ck === "success" || ck === "cancelled")) {
+      setStatusOrderRef(order);
+      setStatusCancelled(ck === "cancelled");
+    }
+  }, []);
 
   const ready = hydrated && settingsLoaded;
   const currency = usage.pricingCurrency;
@@ -31,7 +49,61 @@ export default function PricingPage() {
       ? `Save ${proPricing.discountPercent}%`
       : `Up to ${maxYearlyDiscount}% off`;
 
-  const handleCheckout = async (plan: "pro" | "business") => {
+  const activePlanState: ActivePlanState = {
+    planTier: usage.planTier,
+    billingCycle: usage.billingCycle,
+    planExpiresAt: usage.planExpiresAt,
+    activePaidAmount: usage.activePlanPaidAmount,
+    activeBaseAmount: usage.activePlanBaseAmount,
+    activeCurrency: usage.activePlanCurrency,
+  };
+  const selectedBilling = annual ? "yearly" : "monthly";
+  const proDecision = evaluatePlanTransition({
+    current: activePlanState,
+    targetPlan: "pro",
+    targetBilling: selectedBilling,
+    currency,
+    pricing: p,
+  });
+  const bizDecision = evaluatePlanTransition({
+    current: activePlanState,
+    targetPlan: "business",
+    targetBilling: selectedBilling,
+    currency,
+    pricing: p,
+  });
+  const isPaidActive =
+    (usage.planTier === "pro" || usage.planTier === "business") &&
+    (!usage.planExpiresAt || Date.parse(usage.planExpiresAt) > Date.now());
+  const formatExpShort = (iso: string | null) => {
+    if (!iso) return "";
+    try {
+      return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(iso));
+    } catch {
+      return "";
+    }
+  };
+  const activeExpText = formatExpShort(usage.planExpiresAt);
+
+  const pendingOrder = usage.pendingOrder;
+  const hasPendingOrder = Boolean(pendingOrder);
+  const pendingRemainingMin = pendingOrder?.expiresAt
+    ? Math.max(1, Math.ceil((Date.parse(pendingOrder.expiresAt) - Date.now()) / 60_000))
+    : null;
+
+  const handleCheckout = (plan: "pro" | "business") => {
+    if (pendingOrder) {
+      setStatusCancelled(false);
+      setStatusOrderRef(pendingOrder.orderRef);
+      return;
+    }
+    const decision = plan === "business" ? bizDecision : proDecision;
+    if (!decision.allowed) {
+      if (decision.reason) {
+        setBanner({ type: "warn", text: decision.reason });
+      }
+      return;
+    }
     const disabledNotice = (siteSettings.payments.disabledMessage || "").trim();
     if (!dodoEnabled) {
       if (disabledNotice) {
@@ -39,31 +111,8 @@ export default function PricingPage() {
       }
       return;
     }
-    setLoadingPlan(plan);
     setBanner(null);
-    try {
-      const res = await fetch("/api/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan, billing: annual ? "yearly" : "monthly" }),
-      });
-      const data = await res.json();
-      if (data.mode === "live" && data.checkoutUrl) {
-        window.location.href = data.checkoutUrl;
-        return;
-      }
-      const nextMsg = String(data.error || data.message || disabledNotice || "").trim();
-      if (nextMsg) {
-        setBanner({
-          type: "warn",
-          text: nextMsg,
-        });
-      }
-    } catch {
-      showToast("Unable to start checkout right now.");
-    } finally {
-      setLoadingPlan(null);
-    }
+    setCheckoutPlan(plan);
   };
 
   const comparisonRows = [
@@ -143,6 +192,37 @@ export default function PricingPage() {
             </div>
           </div>
 
+          {ready && pendingOrder && (
+            <div className="max-w-3xl mx-auto mt-6 rounded-2xl bg-[#fffbeb] border border-[#fde68a] px-5 py-4 text-xs sm:text-sm text-[#92400e] flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Clock className="size-4 text-[#d97706] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-bold text-[#78350f]">
+                    Payment in progress ({pendingOrder.orderRef} ·{" "}
+                    {pendingOrder.planTier === "business" ? "Business" : "Pro"}{" "}
+                    {pendingOrder.billingCycle === "yearly" ? "Yearly" : "Monthly"} ·{" "}
+                    {formatCurrencyAmount(pendingOrder.finalAmount, pendingOrder.currency)})
+                  </div>
+                  <p className="text-xs text-[#92400e]">
+                    To prevent double payments, starting another checkout is paused until this order completes, is cancelled, or expires
+                    {pendingRemainingMin ? ` (in ~${pendingRemainingMin} min)` : ""}.
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setStatusCancelled(false);
+                  setStatusOrderRef(pendingOrder.orderRef);
+                }}
+                className="rounded-full border-[#f59e0b] bg-white hover:bg-[#fef3c7] text-[#92400e] font-bold text-xs shrink-0"
+              >
+                Check Status
+              </Button>
+            </div>
+          )}
+
           {!dodoEnabled && ready && siteSettings.payments.disabledMessage.trim() && (
             <div className="max-w-3xl mx-auto mt-6 rounded-xl bg-[#fff5eb] border border-[#fdba74] px-4 py-3 text-xs sm:text-sm text-[#9a3412] flex items-center gap-2.5">
               <AlertTriangle className="size-4 text-[#ea580c] shrink-0" />
@@ -213,30 +293,56 @@ export default function PricingPage() {
               </div>
 
               <div className="mt-8 pt-2">
-                <Link
-                  href="/studio"
-                  className="w-full h-12 rounded-full border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] text-[#475569] font-bold text-sm flex items-center justify-center transition-colors"
-                >
-                  Start Free
-                </Link>
+                {ready && isPaidActive ? (
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    disabled
+                    className="w-full h-12 rounded-full border-[#e2e8f0] bg-[#f8fafc] text-[#64748b] font-bold text-sm"
+                  >
+                    Included in {usage.planTier === "business" ? "Business" : "Pro"}
+                  </Button>
+                ) : (
+                  <Link
+                    href="/studio"
+                    className="w-full h-12 rounded-full border border-[#e2e8f0] bg-[#f8fafc] hover:bg-[#f1f5f9] text-[#475569] font-bold text-sm flex items-center justify-center transition-colors"
+                  >
+                    {ready && usage.userEmail ? "Current Plan · Open Studio" : "Start Free"}
+                  </Link>
+                )}
               </div>
             </div>
 
             <div
-              className={`group rounded-3xl bg-white border-2 border-[#e2e8f0] p-8 flex flex-col justify-between shadow-[0_10px_32px_rgba(15,23,42,0.05)] transition-all duration-200 hover:-translate-y-1 ${
-                annual
-                  ? "hover:border-[#ea580c] hover:shadow-[0_22px_44px_-14px_rgba(234,88,12,0.24)]"
-                  : "hover:border-[#16a34a] hover:shadow-[0_22px_44px_-14px_rgba(22,163,74,0.24)]"
+              className={`group rounded-3xl bg-white border-2 p-8 flex flex-col justify-between shadow-[0_10px_32px_rgba(15,23,42,0.05)] transition-all duration-200 ${
+                ready && proDecision.action === "current"
+                  ? "border-[#16a34a] ring-1 ring-[#16a34a]/15"
+                  : `border-[#e2e8f0] hover:-translate-y-1 ${
+                      annual
+                        ? "hover:border-[#ea580c] hover:shadow-[0_22px_44px_-14px_rgba(234,88,12,0.24)]"
+                        : "hover:border-[#16a34a] hover:shadow-[0_22px_44px_-14px_rgba(22,163,74,0.24)]"
+                    }`
               }`}
             >
               <div>
-                <span
-                  className={`font-measure text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full inline-block transition-colors ${
-                    annual ? "bg-[#fff5eb] text-[#9a3412]" : "bg-[#ecfdf3] text-[#15803d]"
-                  }`}
-                >
-                  Most Popular
-                </span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span
+                    className={`font-measure text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full inline-block transition-colors ${
+                      ready && proDecision.action === "current"
+                        ? "bg-[#16a34a] text-white"
+                        : annual
+                          ? "bg-[#fff5eb] text-[#9a3412]"
+                          : "bg-[#ecfdf3] text-[#15803d]"
+                    }`}
+                  >
+                    {ready && proDecision.action === "current" ? "Current Plan" : "Most Popular"}
+                  </span>
+                  {ready && proDecision.upgradeCredit > 0 && (
+                    <span className="font-measure text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#ecfdf3] border border-[#bbf7d0] text-[#15803d]">
+                      −{formatCurrencyAmount(proDecision.upgradeCredit, currency)} plan credit
+                    </span>
+                  )}
+                </div>
                 <div className="mt-4">
                   <h2 className="font-display text-2xl font-extrabold text-[#1d352a]">Pro</h2>
                   <p className="text-sm text-[#52685d] mt-1.5 leading-relaxed">
@@ -247,6 +353,16 @@ export default function PricingPage() {
                 <div className="mt-6 flex items-baseline gap-2 flex-wrap">
                   {!ready ? (
                     <Shimmer className="h-10 w-28" />
+                  ) : proDecision.upgradeCredit > 0 ? (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#15803d]">
+                        {formatCurrencyAmount(proDecision.netUpgradePrice, currency)}
+                      </span>
+                      <span className="font-measure text-base font-bold text-[#94a3b8] line-through">
+                        {formatCurrencyAmount(proDecision.baseAmount, currency)}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ {annual ? "year" : "month"}</span>
+                    </>
                   ) : annual ? (
                     <>
                       <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
@@ -271,6 +387,10 @@ export default function PricingPage() {
                 <div className="text-xs text-[#64748b] mt-1.5 font-measure">
                   {!ready ? (
                     <Shimmer className="h-3.5 w-44" />
+                  ) : proDecision.action === "current" ? (
+                    `Active${activeExpText ? ` until ${activeExpText}` : ""} · Switch to Yearly or Business`
+                  ) : proDecision.upgradeCredit > 0 ? (
+                    `${proDecision.creditLabel} applied automatically · No autopay`
                   ) : annual ? (
                     `${proPricing.yearlyPerMonthDisplay} / month · One-time payment · No autopay`
                   ) : (
@@ -302,39 +422,66 @@ export default function PricingPage() {
                 <Button
                   size="lg"
                   variant="outline"
-                  disabled={!ready || !dodoEnabled || loadingPlan === "pro" || usage.planTier === "pro"}
-                  onClick={() => void handleCheckout("pro")}
-                  className={`w-full h-12 rounded-full border-[#cbd5e1] bg-white text-[#1d352a] font-bold gap-2 transition-colors duration-200 pressable ${
-                    annual
-                      ? "group-hover:bg-[#ea580c] group-hover:text-white group-hover:border-[#ea580c] hover:bg-[#f97316] hover:text-white hover:border-[#f97316]"
-                      : "group-hover:bg-[#16a34a] group-hover:text-white group-hover:border-[#16a34a] hover:bg-[#15803d] hover:text-white hover:border-[#15803d]"
+                  disabled={!ready || !dodoEnabled || !proDecision.allowed || hasPendingOrder}
+                  onClick={() => handleCheckout("pro")}
+                  className={`w-full h-12 rounded-full font-bold gap-2 transition-colors duration-200 ${
+                    ready && proDecision.action === "current"
+                      ? "border-[#bbf7d0] bg-[#ecfdf3] text-[#15803d] opacity-100 cursor-default"
+                      : !proDecision.allowed || hasPendingOrder
+                        ? "border-[#e2e8f0] bg-[#f8fafc] text-[#64748b] cursor-not-allowed"
+                        : `border-[#cbd5e1] bg-white text-[#1d352a] pressable ${
+                            annual
+                              ? "group-hover:bg-[#ea580c] group-hover:text-white group-hover:border-[#ea580c] hover:bg-[#f97316] hover:text-white hover:border-[#f97316]"
+                              : "group-hover:bg-[#16a34a] group-hover:text-white group-hover:border-[#16a34a] hover:bg-[#15803d] hover:text-white hover:border-[#15803d]"
+                          }`
                   }`}
                 >
-                  <Rocket className="size-4" />
+                  {ready && proDecision.action === "current" ? (
+                    <CheckCircle2 className="size-4" />
+                  ) : hasPendingOrder && proDecision.allowed ? (
+                    <Clock className="size-4" />
+                  ) : (
+                    <Rocket className="size-4" />
+                  )}
                   <span>
-                    {usage.planTier === "pro"
-                      ? "Active Plan"
-                      : !dodoEnabled
+                    {hasPendingOrder && proDecision.allowed
+                      ? "Payment Pending"
+                      : !dodoEnabled && proDecision.allowed
                         ? "Checkout Paused"
-                        : loadingPlan === "pro"
-                          ? "Preparing checkout..."
-                          : "Upgrade to Pro"}
+                        : proDecision.buttonLabel}
                   </span>
                 </Button>
               </div>
             </div>
 
             <div
-              className={`group rounded-3xl bg-white border-2 border-[#e2e8f0] p-8 flex flex-col justify-between shadow-[0_10px_32px_rgba(15,23,42,0.05)] transition-all duration-200 hover:-translate-y-1 ${
-                annual
-                  ? "hover:border-[#ea580c] hover:shadow-[0_22px_44px_-14px_rgba(234,88,12,0.24)]"
-                  : "hover:border-[#16a34a] hover:shadow-[0_22px_44px_-14px_rgba(22,163,74,0.24)]"
+              className={`group rounded-3xl bg-white border-2 p-8 flex flex-col justify-between shadow-[0_10px_32px_rgba(15,23,42,0.05)] transition-all duration-200 ${
+                ready && bizDecision.action === "current"
+                  ? "border-[#16a34a] ring-1 ring-[#16a34a]/15"
+                  : `border-[#e2e8f0] hover:-translate-y-1 ${
+                      annual
+                        ? "hover:border-[#ea580c] hover:shadow-[0_22px_44px_-14px_rgba(234,88,12,0.24)]"
+                        : "hover:border-[#16a34a] hover:shadow-[0_22px_44px_-14px_rgba(22,163,74,0.24)]"
+                    }`
               }`}
             >
               <div>
-                <span className="font-measure text-[11px] font-bold uppercase tracking-wider text-[#64748b] bg-[#f1f5f9] px-2.5 py-1 rounded-full inline-block">
-                  Business
-                </span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span
+                    className={`font-measure text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full inline-block ${
+                      ready && bizDecision.action === "current"
+                        ? "bg-[#16a34a] text-white"
+                        : "text-[#64748b] bg-[#f1f5f9]"
+                    }`}
+                  >
+                    {ready && bizDecision.action === "current" ? "Current Plan" : "Business"}
+                  </span>
+                  {ready && bizDecision.upgradeCredit > 0 && (
+                    <span className="font-measure text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#ecfdf3] border border-[#bbf7d0] text-[#15803d]">
+                      −{formatCurrencyAmount(bizDecision.upgradeCredit, currency)} plan credit
+                    </span>
+                  )}
+                </div>
                 <div className="mt-4">
                   <h2 className="font-display text-2xl font-extrabold text-[#1d352a]">Business</h2>
                   <p className="text-sm text-[#52685d] mt-1.5 leading-relaxed">
@@ -345,6 +492,16 @@ export default function PricingPage() {
                 <div className="mt-6 flex items-baseline gap-2 flex-wrap">
                   {!ready ? (
                     <Shimmer className="h-10 w-28" />
+                  ) : bizDecision.upgradeCredit > 0 ? (
+                    <>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-[#15803d]">
+                        {formatCurrencyAmount(bizDecision.netUpgradePrice, currency)}
+                      </span>
+                      <span className="font-measure text-base font-bold text-[#94a3b8] line-through">
+                        {formatCurrencyAmount(bizDecision.baseAmount, currency)}
+                      </span>
+                      <span className="text-sm text-[#64748b]">/ {annual ? "year" : "month"}</span>
+                    </>
                   ) : annual ? (
                     <>
                       <span className="font-display text-4xl font-extrabold tracking-tight text-[#1d352a]">
@@ -369,6 +526,12 @@ export default function PricingPage() {
                 <div className="text-xs text-[#64748b] mt-1.5 font-measure">
                   {!ready ? (
                     <Shimmer className="h-3.5 w-44" />
+                  ) : bizDecision.action === "current" ? (
+                    `Active${activeExpText ? ` until ${activeExpText}` : ""}${
+                      usage.billingCycle === "monthly" ? " · Switch to Yearly anytime" : " · Highest tier active"
+                    }`
+                  ) : bizDecision.upgradeCredit > 0 ? (
+                    `${bizDecision.creditLabel} applied automatically · No autopay`
                   ) : annual ? (
                     `${bizPricing.yearlyPerMonthDisplay} / month · One-time payment · No autopay`
                   ) : (
@@ -397,28 +560,50 @@ export default function PricingPage() {
               </div>
 
               <div className="mt-8 pt-2">
-                <Button
-                  size="lg"
-                  variant="outline"
-                  disabled={!ready || !dodoEnabled || loadingPlan === "business" || usage.planTier === "business"}
-                  onClick={() => void handleCheckout("business")}
-                  className={`w-full h-12 rounded-full border-[#cbd5e1] bg-white text-[#1d352a] font-bold gap-2 transition-colors duration-200 pressable ${
-                    annual
-                      ? "group-hover:bg-[#ea580c] group-hover:text-white group-hover:border-[#ea580c] hover:bg-[#f97316] hover:text-white hover:border-[#f97316]"
-                      : "group-hover:bg-[#16a34a] group-hover:text-white group-hover:border-[#16a34a] hover:bg-[#15803d] hover:text-white hover:border-[#15803d]"
-                  }`}
-                >
-                  <Rocket className="size-4" />
-                  <span>
-                    {usage.planTier === "business"
-                      ? "Active Plan"
-                      : !dodoEnabled
-                        ? "Checkout Paused"
-                        : loadingPlan === "business"
-                          ? "Preparing checkout..."
-                          : "Upgrade to Business"}
-                  </span>
-                </Button>
+                {ready && bizDecision.action === "downgrade_blocked" && !annual ? (
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    onClick={() => setAnnual(true)}
+                    className="w-full h-12 rounded-full border-[#fdba74] bg-[#fff5eb] hover:bg-[#ffedd5] text-[#9a3412] font-bold gap-2 cursor-pointer"
+                  >
+                    <Rocket className="size-4" />
+                    <span>Switch to Yearly to Upgrade</span>
+                  </Button>
+                ) : (
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    disabled={!ready || !dodoEnabled || !bizDecision.allowed || hasPendingOrder}
+                    onClick={() => handleCheckout("business")}
+                    className={`w-full h-12 rounded-full font-bold gap-2 transition-colors duration-200 ${
+                      ready && bizDecision.action === "current"
+                        ? "border-[#bbf7d0] bg-[#ecfdf3] text-[#15803d] opacity-100 cursor-default"
+                        : !bizDecision.allowed || hasPendingOrder
+                          ? "border-[#e2e8f0] bg-[#f8fafc] text-[#64748b] cursor-not-allowed"
+                          : `border-[#cbd5e1] bg-white text-[#1d352a] pressable ${
+                              annual
+                                ? "group-hover:bg-[#ea580c] group-hover:text-white group-hover:border-[#ea580c] hover:bg-[#f97316] hover:text-white hover:border-[#f97316]"
+                                : "group-hover:bg-[#16a34a] group-hover:text-white group-hover:border-[#16a34a] hover:bg-[#15803d] hover:text-white hover:border-[#15803d]"
+                            }`
+                    }`}
+                  >
+                    {ready && bizDecision.action === "current" ? (
+                      <CheckCircle2 className="size-4" />
+                    ) : hasPendingOrder && bizDecision.allowed ? (
+                      <Clock className="size-4" />
+                    ) : (
+                      <Rocket className="size-4" />
+                    )}
+                    <span>
+                      {hasPendingOrder && bizDecision.allowed
+                        ? "Payment Pending"
+                        : !dodoEnabled && bizDecision.allowed
+                          ? "Checkout Paused"
+                          : bizDecision.buttonLabel}
+                    </span>
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -486,6 +671,35 @@ export default function PricingPage() {
           </div>
         </section>
       </main>
+
+      <PricingCheckoutModal
+        open={Boolean(checkoutPlan)}
+        plan={checkoutPlan || "pro"}
+        billing={annual ? "yearly" : "monthly"}
+        currency={currency}
+        onClose={() => setCheckoutPlan(null)}
+        onInstantActivated={(orderRef) => {
+          setCheckoutPlan(null);
+          setStatusCancelled(false);
+          setStatusOrderRef(orderRef);
+        }}
+      />
+
+      <CheckoutStatusModal
+        orderRef={statusOrderRef}
+        wasCancelled={statusCancelled}
+        onClose={() => {
+          setStatusOrderRef(null);
+          setStatusCancelled(false);
+          void refreshServerUsage();
+          if (typeof window !== "undefined") {
+            const url = new URL(window.location.href);
+            url.searchParams.delete("checkout");
+            url.searchParams.delete("order");
+            window.history.replaceState({}, "", url.toString());
+          }
+        }}
+      />
 
       <SiteFooter />
     </div>

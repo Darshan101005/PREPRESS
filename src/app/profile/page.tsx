@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Coins,
   Copy,
+  CreditCard,
   Eye,
   EyeOff,
   Globe,
@@ -32,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Shimmer } from "@/components/ui/shimmer";
 import { PLAN_SPECS, PlanTier } from "@/lib/plans";
 import { evaluatePasswordRules, normalizeDisplayName } from "@/lib/password-policy";
+import { ProfileSubscriptionTab } from "@/components/profile-subscription-tab";
 
 interface ProfileUser {
   id: string;
@@ -59,7 +61,7 @@ interface SessionRow {
   current: boolean;
 }
 
-type AccountSection = "profile" | "security" | "connections";
+type AccountSection = "profile" | "subscription" | "security" | "connections";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -95,8 +97,8 @@ export default function ProfilePage() {
   const pwEval = evaluatePasswordRules(newPassword);
   const confirmMismatch = confirmNewPassword.length > 0 && confirmNewPassword !== newPassword;
 
-  const loadProfile = useCallback(async () => {
-    setLoading(true);
+  const loadProfile = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       const data = await res.json();
@@ -120,7 +122,7 @@ export default function ProfilePage() {
     void loadProfile();
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get("tab") as AccountSection | null;
-    if (tabParam && ["profile", "security", "connections"].includes(tabParam)) {
+    if (tabParam && ["profile", "subscription", "security", "connections"].includes(tabParam)) {
       setSection(tabParam);
     }
     if (params.get("linked") === "google") {
@@ -201,7 +203,7 @@ export default function ProfilePage() {
       setConfirmNewPassword("");
       setBanner({ type: "ok", text: "Password updated. Other signed-in devices were signed out." });
       showToast("Password updated.");
-      await loadProfile();
+      await loadProfile(true);
     } catch (err) {
       setBanner({
         type: "err",
@@ -224,7 +226,7 @@ export default function ProfilePage() {
         return;
       }
       showToast("Google account disconnected.");
-      await loadProfile();
+      await loadProfile(true);
     } finally {
       setDisconnectingGoogle(false);
     }
@@ -267,7 +269,7 @@ export default function ProfilePage() {
       setTotpCode("");
       setBanner({ type: "ok", text: "Two-factor authentication is now enabled." });
       showToast("Two-factor authentication enabled.");
-      await loadProfile();
+      await loadProfile(true);
     } catch (err) {
       setBanner({ type: "err", text: err instanceof Error ? err.message : "Could not enable 2FA." });
     } finally {
@@ -277,19 +279,29 @@ export default function ProfilePage() {
 
   const handleDisable2fa = async () => {
     if (totpBusy) return;
+    const code = (window.prompt("Enter your 6-digit authenticator code to turn off 2FA:") || "")
+      .replace(/\D/g, "")
+      .slice(0, 6);
+    if (code.length !== 6) {
+      if (code.length > 0) {
+        setBanner({ type: "err", text: "Please enter a valid 6-digit authenticator code." });
+      }
+      return;
+    }
     setTotpBusy(true);
     setBanner(null);
     try {
       const res = await fetch("/api/auth/2fa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "disable" }),
+        body: JSON.stringify({ action: "disable", code }),
       });
-      if (!res.ok) throw new Error("Could not disable 2FA.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not disable 2FA.");
       setTotpSetup(null);
       setBanner({ type: "ok", text: "Two-factor authentication turned off." });
       showToast("Two-factor authentication disabled.");
-      await loadProfile();
+      await loadProfile(true);
     } catch (err) {
       setBanner({ type: "err", text: err instanceof Error ? err.message : "Could not disable 2FA." });
     } finally {
@@ -381,6 +393,7 @@ export default function ProfilePage() {
 
   const navTabs: { id: AccountSection; label: string; icon: React.ReactNode }[] = [
     { id: "profile", label: "Profile", icon: <User className="size-4 shrink-0" /> },
+    { id: "subscription", label: "Subscription", icon: <CreditCard className="size-4 shrink-0" /> },
     { id: "security", label: "Security", icon: <Shield className="size-4 shrink-0" /> },
     { id: "connections", label: "Connected Logins", icon: <Link2 className="size-4 shrink-0" /> },
   ];
@@ -651,6 +664,16 @@ export default function ProfilePage() {
                     onSubmit={handleSavePassword}
                     className="rounded-2xl bg-white border border-[#dce7d8] p-6 space-y-4 shadow-2xs"
                   >
+                    <input
+                      type="email"
+                      name="username"
+                      autoComplete="username"
+                      value={user.email}
+                      readOnly
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      className="sr-only"
+                    />
                     <h2 className="font-display text-base font-extrabold text-[#1d352a] inline-flex items-center gap-2 pb-3 border-b border-[#edf3eb] w-full">
                       <Lock className="size-4 text-[#ea580c]" />
                       <span>{user.hasPassword ? "Change Password" : "Set Account Password"}</span>
@@ -1026,6 +1049,10 @@ export default function ProfilePage() {
                     )}
                   </section>
                 </>
+              )}
+
+              {section === "subscription" && (
+                <ProfileSubscriptionTab onPlanRefreshed={refreshServerUsage} />
               )}
 
               {section === "connections" && (

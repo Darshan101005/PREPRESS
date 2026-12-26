@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -29,11 +29,16 @@ export default function ContactPage() {
     email: string;
   } | null>(null);
 
+  const prefilledRef = useRef(false);
+
   useEffect(() => {
-    if (!hydrated) return;
-    if (usage.userName && !name) setName(usage.userName);
-    if (usage.userEmail && !email) setEmail(usage.userEmail);
-  }, [hydrated, usage.userName, usage.userEmail, name, email]);
+    if (!hydrated || prefilledRef.current) return;
+    if (usage.userName || usage.userEmail) {
+      prefilledRef.current = true;
+      if (usage.userName) setName((prev) => prev || usage.userName || "");
+      if (usage.userEmail) setEmail((prev) => prev || usage.userEmail || "");
+    }
+  }, [hydrated, usage.userName, usage.userEmail]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

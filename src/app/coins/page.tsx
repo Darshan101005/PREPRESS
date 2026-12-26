@@ -29,8 +29,8 @@ export default function CoinLedgerPage() {
   const [redeeming, setRedeeming] = useState(false);
   const redeemCost = siteSettings.coins.redeemCost;
 
-  const loadLedger = useCallback(async () => {
-    setLoading(true);
+  const loadLedger = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const tz = getBrowserTimeZone();
       const deviceHash = await getDeviceFingerprint();
@@ -61,7 +61,7 @@ export default function CoinLedgerPage() {
       const ok = await redeemGreenCoins();
       if (ok) {
         await refreshServerUsage();
-        await loadLedger();
+        await loadLedger(true);
       }
     } finally {
       setRedeeming(false);

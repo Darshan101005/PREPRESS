@@ -37,7 +37,7 @@ function renderInline(text: string): React.ReactNode[] {
           href.startsWith("https://") ||
           href.startsWith("http://") ||
           href.startsWith("mailto:") ||
-          href.startsWith("/")
+          (href.startsWith("/") && !href.startsWith("//"))
             ? href
             : "#";
         parts.push(
