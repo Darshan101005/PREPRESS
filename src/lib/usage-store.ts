@@ -12,6 +12,7 @@ export interface PendingOrderNotice {
   currency: "INR" | "USD";
   status: "pending" | "processing";
   expiresAt: string | null;
+  checkoutUrl?: string | null;
 }
 
 export interface UsageState {

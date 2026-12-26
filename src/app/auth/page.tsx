@@ -310,6 +310,7 @@ export default function AuthPage() {
 
   const [activeSlide, setActiveSlide] = useState(0);
   const [carouselPaused, setCarouselPaused] = useState(false);
+  const [nextUrl, setNextUrl] = useState<string>("/studio");
   const termsCheckboxRef = useRef<HTMLInputElement | null>(null);
 
   const signupsAllowed = siteSettings.site.allowNewSignups;
@@ -322,6 +323,10 @@ export default function AuthPage() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("mode") === "signup") setTab("signup");
     else if (params.get("mode") === "login") setTab("login");
+    const rawNext = (params.get("next") || "").trim();
+    if (rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/api/")) {
+      setNextUrl(rawNext);
+    }
     if (params.get("step") === "2fa") {
       setTab("login");
       setTwoFaIsAdmin(false);
@@ -360,8 +365,12 @@ export default function AuthPage() {
     setErrorMsg(null);
     if (tab === "signup" && !requireTermsAccepted("Google")) return;
     setGoogleBusy(true);
+    const target =
+      nextUrl && nextUrl !== "/studio"
+        ? `/api/auth/google?next=${encodeURIComponent(nextUrl)}`
+        : "/api/auth/google";
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.href = "/api/auth/google";
+    window.location.href = target;
   };
 
   const handleSignupOrLogin = async (e: React.FormEvent) => {
@@ -430,7 +439,7 @@ export default function AuthPage() {
         }
         await refreshServerUsage();
         showToast("Signed in to your Prepress workspace.");
-        router.push("/studio");
+        router.push(nextUrl);
       }
     } catch {
       setErrorMsg("Unable to reach the authentication server.");
@@ -459,7 +468,7 @@ export default function AuthPage() {
       }
       await refreshServerUsage();
       showToast("Email verified. Welcome to Prepress.");
-      router.push("/studio");
+      router.push(nextUrl);
     } catch {
       setErrorMsg("Unable to verify code right now.");
     } finally {
@@ -498,7 +507,7 @@ export default function AuthPage() {
       }
       await refreshServerUsage();
       showToast("Two-factor check verified.");
-      router.push("/studio");
+      router.push(nextUrl);
     } catch {
       setErrorMsg("Could not verify 2FA code.");
     } finally {

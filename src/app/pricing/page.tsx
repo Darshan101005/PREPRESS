@@ -23,6 +23,10 @@ export default function PricingPage() {
   const [statusOrderRef, setStatusOrderRef] = useState<string | null>(null);
   const [statusCancelled, setStatusCancelled] = useState(false);
   const [banner, setBanner] = useState<{ type: "ok" | "warn"; text: string } | null>(null);
+  const [autoUpgradeIntent, setAutoUpgradeIntent] = useState<{
+    plan: "pro" | "business";
+    billing: "monthly" | "yearly";
+  } | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -31,8 +35,30 @@ export default function PricingPage() {
     if (order && (ck === "return" || ck === "success" || ck === "cancelled")) {
       setStatusOrderRef(order);
       setStatusCancelled(ck === "cancelled");
+      return;
+    }
+    const upg = params.get("upgrade");
+    const bil = params.get("billing");
+    if (upg === "pro" || upg === "business") {
+      const nextBilling = bil === "yearly" ? "yearly" : "monthly";
+      setAnnual(nextBilling === "yearly");
+      setAutoUpgradeIntent({ plan: upg, billing: nextBilling });
     }
   }, []);
+
+  useEffect(() => {
+    if (!autoUpgradeIntent || !hydrated || !settingsLoaded) return;
+    if (usage.userEmail && siteSettings.payments.dodo.enabled && !usage.pendingOrder) {
+      setCheckoutPlan(autoUpgradeIntent.plan);
+    }
+    setAutoUpgradeIntent(null);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("upgrade");
+      url.searchParams.delete("billing");
+      window.history.replaceState({}, "", url.toString());
+    }
+  }, [autoUpgradeIntent, hydrated, settingsLoaded, usage.userEmail, usage.pendingOrder, siteSettings.payments.dodo.enabled]);
 
   const ready = hydrated && settingsLoaded;
   const currency = usage.pricingCurrency;
@@ -209,17 +235,27 @@ export default function PricingPage() {
                   </p>
                 </div>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setStatusCancelled(false);
-                  setStatusOrderRef(pendingOrder.orderRef);
-                }}
-                className="rounded-full border-[#f59e0b] bg-white hover:bg-[#fef3c7] text-[#92400e] font-bold text-xs shrink-0"
-              >
-                Check Status
-              </Button>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {pendingOrder.checkoutUrl && (
+                  <a
+                    href={pendingOrder.checkoutUrl}
+                    className="inline-flex items-center justify-center h-8 px-4 rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold text-xs shadow-2xs"
+                  >
+                    Resume Checkout →
+                  </a>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setStatusCancelled(false);
+                    setStatusOrderRef(pendingOrder.orderRef);
+                  }}
+                  className="rounded-full border-[#f59e0b] bg-white hover:bg-[#fef3c7] text-[#92400e] font-bold text-xs shrink-0"
+                >
+                  Check Status
+                </Button>
+              </div>
             </div>
           )}
 

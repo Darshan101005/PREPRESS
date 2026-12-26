@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
 
     const activeRow = userLock.rows[0];
     const pendingCheck = await client.query(
-      `SELECT order_ref, plan_tier, billing_cycle, final_amount, currency, status, expires_at
+      `SELECT order_ref, plan_tier, billing_cycle, final_amount, currency, status, expires_at, checkout_url, dodo_payment_id
        FROM payment_orders
        WHERE user_id = $1 AND status IN ('pending', 'processing')
        ORDER BY created_at DESC
@@ -139,6 +139,10 @@ export async function POST(req: NextRequest) {
                 : pRow.expires_at
                   ? String(pRow.expires_at)
                   : null,
+            checkoutUrl:
+              pRow.status === "pending" && !pRow.dodo_payment_id && pRow.checkout_url
+                ? String(pRow.checkout_url)
+                : null,
           },
         },
         { status: 409 }

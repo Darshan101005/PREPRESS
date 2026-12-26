@@ -19,6 +19,11 @@ export async function GET(req: NextRequest) {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   const appUrl = resolveOAuthOrigin(req);
   const mode = req.nextUrl.searchParams.get("mode") === "link" ? "link" : "login";
+  const rawNext = (req.nextUrl.searchParams.get("next") || "").trim();
+  const safeNext =
+    rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/api/")
+      ? rawNext
+      : "";
 
   if (!clientId) {
     const target = mode === "link" ? "/profile?error=google_not_configured" : "/auth?error=google_not_configured";
@@ -48,5 +53,16 @@ export async function GET(req: NextRequest) {
     path: "/",
     maxAge: 600,
   });
+  if (safeNext && mode === "login") {
+    res.cookies.set("pp_auth_next", safeNext, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 600,
+    });
+  } else {
+    res.cookies.delete("pp_auth_next");
+  }
   return res;
 }

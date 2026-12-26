@@ -250,8 +250,17 @@ export async function GET(req: NextRequest) {
       }),
     });
 
-    const res = NextResponse.redirect(new URL(`/studio`, appUrl));
+    const rawNextCookie = (req.cookies.get("pp_auth_next")?.value || "").trim();
+    const safeNextDest =
+      rawNextCookie.startsWith("/") &&
+      !rawNextCookie.startsWith("//") &&
+      !rawNextCookie.startsWith("/api/")
+        ? rawNextCookie
+        : "/studio";
+
+    const res = NextResponse.redirect(new URL(safeNextDest, appUrl));
     res.cookies.delete("pp_google_state");
+    res.cookies.delete("pp_auth_next");
     res.cookies.set(USER_SESSION_COOKIE, rawSession, {
       httpOnly: true,
       sameSite: "lax",

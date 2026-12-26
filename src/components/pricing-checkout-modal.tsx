@@ -85,6 +85,7 @@ export function PricingCheckoutModal({
   const [blockedMsg, setBlockedMsg] = useState<string | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const quoteReqIdRef = useRef(0);
 
@@ -153,6 +154,8 @@ export function PricingCheckoutModal({
     [appliedPromo, billing, plan, requestedCoins, useGreenCoins]
   );
 
+  const isSignedIn = Boolean(usage.userEmail);
+
   useEffect(() => {
     if (!open) return;
     setPromoInput("");
@@ -162,9 +165,24 @@ export function PricingCheckoutModal({
     setUseGreenCoins(false);
     setRequestedCoins(null);
     setSubmitError(null);
-    void fetchQuote({ promo: "", useCoins: false, reqCoins: null });
+    setRedirectUrl(null);
+    setSubmitting(false);
+    if (isSignedIn) {
+      void fetchQuote({ promo: "", useCoins: false, reqCoins: null });
+    } else {
+      setQuote(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, plan, billing, currency]);
+  }, [open, plan, billing, currency, isSignedIn]);
+
+  useEffect(() => {
+    const onPageShow = () => {
+      setSubmitting(false);
+      setRedirectUrl(null);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -182,7 +200,6 @@ export function PricingCheckoutModal({
 
   if (!open) return null;
 
-  const isSignedIn = Boolean(usage.userEmail);
   const planTitle = plan === "business" ? "Business" : "Pro";
   const checksText =
     plan === "business"
@@ -253,7 +270,8 @@ export function PricingCheckoutModal({
       }
       if (data.checkoutUrl) {
         redirecting = true;
-        window.location.href = data.checkoutUrl;
+        setRedirectUrl(String(data.checkoutUrl));
+        window.location.assign(String(data.checkoutUrl));
         return;
       }
       setSubmitError("Checkout URL was not returned. Please try again.");
@@ -315,12 +333,19 @@ export function PricingCheckoutModal({
                   Your {planTitle} plan, monthly check allowance, Green Coins discount, and PDF invoices are linked directly to your Prepress account.
                 </p>
               </div>
-              <div className="flex items-center justify-center gap-2.5 pt-1">
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                 <Link
-                  href="/auth?mode=login"
-                  className="inline-flex items-center justify-center h-10 px-5 rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white text-xs font-bold"
+                  href={`/auth?mode=login&next=${encodeURIComponent(`/pricing?upgrade=${plan}&billing=${billing}`)}`}
+                  className="inline-flex items-center justify-center h-10 px-5 rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white text-xs font-bold gap-1.5"
                 >
-                  Sign In / Sign Up
+                  <span>Log in to Continue</span>
+                  <ArrowRight className="size-3.5" />
+                </Link>
+                <Link
+                  href={`/auth?mode=signup&next=${encodeURIComponent(`/pricing?upgrade=${plan}&billing=${billing}`)}`}
+                  className="inline-flex items-center justify-center h-10 px-5 rounded-full border border-[#cde0ca] bg-white hover:bg-[#f7faf5] text-[#1d352a] text-xs font-bold"
+                >
+                  Create Account
                 </Link>
               </div>
             </div>
@@ -510,7 +535,7 @@ export function PricingCheckoutModal({
                   {submitting ? (
                     <>
                       <Loader2 className="size-4 animate-spin" />
-                      <span>Preparing secure checkout...</span>
+                      <span>{redirectUrl ? "Redirecting to Dodo Payments..." : "Preparing secure checkout..."}</span>
                     </>
                   ) : quote && quote.finalAmount <= 0 ? (
                     <>
@@ -526,6 +551,14 @@ export function PricingCheckoutModal({
                     </>
                   )}
                 </Button>
+                {redirectUrl && (
+                  <a
+                    href={redirectUrl}
+                    className="block text-center text-xs font-bold text-[#ea580c] hover:underline"
+                  >
+                    Click here if Dodo Payments checkout does not open automatically →
+                  </a>
+                )}
                 <p className="text-[11px] text-center text-[#64748b]">
                   {siteSettings.payments.dodo.environment === "test_mode"
                     ? "Sandbox Test Mode active · One-time payment, no autopay."
@@ -734,7 +767,15 @@ export function CheckoutStatusModal({
                     : "Waiting for confirmation from Dodo Payments. You can safely stay here or close this tab — your account upgrades automatically once confirmed."}
                 </p>
               </div>
-              <div className="flex items-center justify-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {order.status === "pending" && order.checkout_url && (
+                  <a
+                    href={order.checkout_url}
+                    className="inline-flex items-center justify-center h-9 px-4 rounded-full bg-[#ea580c] hover:bg-[#f97316] text-white font-bold text-xs"
+                  >
+                    Resume Checkout →
+                  </a>
+                )}
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -747,7 +788,7 @@ export function CheckoutStatusModal({
                   <RefreshCw className="size-3.5" />
                   Check Status Now
                 </Button>
-                <Button onClick={onClose} className="rounded-full bg-[#ea580c] text-white font-bold text-xs px-5">
+                <Button onClick={onClose} className="rounded-full bg-[#1d352a] text-white font-bold text-xs px-5">
                   Close
                 </Button>
               </div>

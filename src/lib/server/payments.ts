@@ -100,6 +100,8 @@ export function serializeOrderForCustomer(order: PaymentOrderSummary) {
       order.status === "succeeded" || order.status === "refunded" ? order.dodo_payment_id : null,
     dodo_invoice_id:
       order.status === "succeeded" || order.status === "refunded" ? order.dodo_invoice_id : null,
+    checkout_url:
+      order.status === "pending" && !order.dodo_payment_id ? order.checkout_url || null : null,
     payment_method: order.payment_method,
     payment_method_type: order.payment_method_type,
     payment_provider: null,
@@ -169,6 +171,7 @@ export interface ActivePendingOrderInfo {
   currency: "INR" | "USD";
   status: "pending" | "processing";
   expiresAt: string | null;
+  checkoutUrl: string | null;
 }
 
 export async function getActivePendingOrderForUser(
@@ -178,7 +181,7 @@ export async function getActivePendingOrderForUser(
   await ensureSchema();
   const pool = getPool();
   const res = await pool.query(
-    `SELECT order_ref, plan_tier, billing_cycle, final_amount, currency, status, expires_at
+    `SELECT order_ref, plan_tier, billing_cycle, final_amount, currency, status, expires_at, checkout_url, dodo_payment_id
      FROM payment_orders
      WHERE user_id = $1 AND status IN ('pending', 'processing')
      ORDER BY created_at DESC
@@ -205,6 +208,8 @@ export async function getActivePendingOrderForUser(
           currency: synced.currency,
           status: synced.status === "processing" ? "processing" : "pending",
           expiresAt: synced.expires_at,
+          checkoutUrl:
+            synced.status === "pending" && !synced.dodo_payment_id ? synced.checkout_url || null : null,
         };
       }
     }
@@ -217,6 +222,10 @@ export async function getActivePendingOrderForUser(
       currency: row.currency === "USD" ? "USD" : "INR",
       status: row.status === "processing" ? "processing" : "pending",
       expiresAt: expIso,
+      checkoutUrl:
+        row.status === "pending" && !row.dodo_payment_id && row.checkout_url
+          ? String(row.checkout_url)
+          : null,
     };
   }
 
