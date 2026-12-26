@@ -15,9 +15,11 @@ import {
   Loader2,
   LogOut,
   Menu,
+  Receipt,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Tag,
   Users,
 } from "lucide-react";
 import { PrepressLogo } from "@/components/brand-assets";
@@ -38,6 +40,8 @@ export interface AdminIdentity {
 export type AdminTab =
   | "overview"
   | "customers"
+  | "subscriptions"
+  | "promo"
   | "payments"
   | "website"
   | "legal"
@@ -69,6 +73,8 @@ export function useAdminShell() {
 const VALID_TABS: AdminTab[] = [
   "overview",
   "customers",
+  "subscriptions",
+  "promo",
   "payments",
   "website",
   "legal",
@@ -112,8 +118,10 @@ export function AdminShellProvider({ children }: { children: React.ReactNode }) 
     void checkSession();
   }, [checkSession]);
 
+  const adminId = admin?.id ?? null;
+
   useEffect(() => {
-    if (!admin) return;
+    if (!adminId) return;
     fetch("/api/admin/support?status=open", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -122,7 +130,7 @@ export function AdminShellProvider({ children }: { children: React.ReactNode }) 
         }
       })
       .catch(() => {});
-  }, [admin]);
+  }, [adminId]);
 
   useEffect(() => {
     if (pathname.startsWith("/admin/activity")) {
@@ -344,6 +352,8 @@ export function AdminShellProvider({ children }: { children: React.ReactNode }) 
   const navItems: { id: AdminTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "overview", label: "Overview & Visitors", icon: <BarChart3 className="size-4 shrink-0" /> },
     { id: "customers", label: "Customers", icon: <Users className="size-4 shrink-0" /> },
+    { id: "subscriptions", label: "Subscriptions", icon: <Receipt className="size-4 shrink-0" /> },
+    { id: "promo", label: "Promo Codes", icon: <Tag className="size-4 shrink-0" /> },
     { id: "payments", label: "Payment Gateways", icon: <CreditCard className="size-4 shrink-0" /> },
     { id: "website", label: "Manage Website", icon: <SlidersHorizontal className="size-4 shrink-0" /> },
     { id: "legal", label: "Legal & Pages", icon: <FileText className="size-4 shrink-0" /> },

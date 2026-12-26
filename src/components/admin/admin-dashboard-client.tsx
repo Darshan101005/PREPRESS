@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -39,6 +39,8 @@ import {
 import { AdminIdentity, useAdminShell } from "@/components/admin/admin-context";
 import { ManageWebsitePanel } from "@/components/admin/manage-website-panel";
 import { PaymentGatewaysPanel } from "@/components/admin/payment-gateways-panel";
+import { SubscriptionsPanel } from "@/components/admin/subscriptions-panel";
+import { PromoCodesPanel } from "@/components/admin/promo-codes-panel";
 import { LegalCmsPanel } from "@/components/admin/legal-cms-panel";
 import { SupportPanel } from "@/components/admin/support-panel";
 import { AdminSelect } from "@/components/admin/admin-select";
@@ -227,18 +229,25 @@ export default function AdminPage() {
     }
   }, [openProfileEditSignal, admin.id, admin.name]);
 
-  const loadOverview = useCallback(async () => {
-    setLoadingOverview(true);
+  const activityLoadedRef = useRef(false);
+  const customersLoadedRef = useRef(false);
+  const overviewLoadedRef = useRef(false);
+
+  const loadOverview = useCallback(async (silent = false) => {
+    if (!overviewLoadedRef.current && !silent) setLoadingOverview(true);
     try {
       const res = await fetch("/api/admin/overview", { cache: "no-store" });
-      if (res.ok) setOverview(await res.json());
+      if (res.ok) {
+        setOverview(await res.json());
+        overviewLoadedRef.current = true;
+      }
     } finally {
       setLoadingOverview(false);
     }
   }, []);
 
-  const loadActivity = useCallback(async () => {
-    setLoadingActivity(true);
+  const loadActivity = useCallback(async (silent = false) => {
+    if (!activityLoadedRef.current && !silent) setLoadingActivity(true);
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
       const params = new URLSearchParams({
@@ -258,20 +267,22 @@ export default function AdminPage() {
         setActivityTotalCount(
           typeof data.totalCount === "number" ? data.totalCount : (data.events || []).length
         );
+        activityLoadedRef.current = true;
       }
     } finally {
       setLoadingActivity(false);
     }
   }, [activityCustomDate, activityDateMode, activityFilter, activityQuery, activityScope]);
 
-  const loadCustomers = useCallback(async () => {
-    setLoadingCustomers(true);
+  const loadCustomers = useCallback(async (silent = false) => {
+    if (!customersLoadedRef.current && !silent) setLoadingCustomers(true);
     try {
       const params = new URLSearchParams({ q: custQuery, plan: custPlan, status: custStatus });
       const res = await fetch(`/api/admin/customers?${params.toString()}`, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setCustomers(data.customers || []);
+        customersLoadedRef.current = true;
       }
     } finally {
       setLoadingCustomers(false);
@@ -298,17 +309,53 @@ export default function AdminPage() {
     if (res.ok) {
       const data = await res.json();
       setAdminList(data.admins || []);
-      if (data.currentAdmin) setAdmin(data.currentAdmin);
+      if (data.currentAdmin) {
+        setAdmin((prev) => {
+          const next = data.currentAdmin as AdminIdentity;
+          if (
+            prev &&
+            prev.id === next.id &&
+            prev.name === next.name &&
+            prev.email === next.email &&
+            prev.role === next.role &&
+            prev.totpEnabled === next.totpEnabled &&
+            prev.isActive === next.isActive
+          ) {
+            return prev;
+          }
+          return next;
+        });
+      }
     }
   }, [setAdmin]);
 
   useEffect(() => {
     setNotice(null);
-    if (tab === "overview") void loadOverview();
-    if (tab === "activity") void loadActivity();
-    if (tab === "customers") void loadCustomers();
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab === "overview") void loadOverview(overviewLoadedRef.current);
+  }, [tab, loadOverview]);
+
+  useEffect(() => {
+    if (tab !== "activity") return;
+    const t = setTimeout(() => {
+      void loadActivity(activityLoadedRef.current);
+    }, activityLoadedRef.current ? 180 : 0);
+    return () => clearTimeout(t);
+  }, [tab, loadActivity]);
+
+  useEffect(() => {
+    if (tab !== "customers") return;
+    const t = setTimeout(() => {
+      void loadCustomers(customersLoadedRef.current);
+    }, customersLoadedRef.current ? 180 : 0);
+    return () => clearTimeout(t);
+  }, [tab, loadCustomers]);
+
+  useEffect(() => {
     if (tab === "admins") void loadAdmins();
-  }, [tab, loadOverview, loadActivity, loadCustomers, loadAdmins]);
+  }, [tab, loadAdmins]);
 
   useEffect(() => {
     if (tab === "customers" && selectedCustId && !custDetail) {
@@ -319,7 +366,7 @@ export default function AdminPage() {
   useEffect(() => {
     const secs = Number(syncSeconds);
     if (tab !== "activity" || !secs || secs <= 0) return;
-    const timer = setInterval(() => void loadActivity(), secs * 1000);
+    const timer = setInterval(() => void loadActivity(true), secs * 1000);
     return () => clearInterval(timer);
   }, [tab, syncSeconds, loadActivity]);
 
@@ -471,12 +518,22 @@ export default function AdminPage() {
         setTotpSetup({ secret: data.secret, qrDataUrl: data.qrDataUrl });
         setTotpCode("");
       } else {
+        const code = (window.prompt("Enter your 6-digit authenticator code to disable Admin 2FA:") || "")
+          .replace(/\D/g, "")
+          .slice(0, 6);
+        if (code.length !== 6) {
+          if (code.length > 0) {
+            setNotice({ type: "err", text: "Enter a valid 6-digit authenticator code." });
+          }
+          return;
+        }
         const res = await fetch("/api/admin/2fa", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "disable" }),
+          body: JSON.stringify({ action: "disable", code }),
         });
-        if (!res.ok) throw new Error("Could not disable 2FA.");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Could not disable 2FA.");
         setTotpSetup(null);
         setNotice({ type: "ok", text: "Admin Two-Factor Authentication disabled." });
         await loadAdmins();
@@ -1488,6 +1545,10 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {tab === "subscriptions" && <SubscriptionsPanel />}
+
+      {tab === "promo" && <PromoCodesPanel />}
 
       {tab === "payments" && <PaymentGatewaysPanel />}
 

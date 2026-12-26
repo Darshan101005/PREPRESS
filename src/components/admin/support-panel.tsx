@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -82,14 +82,27 @@ export function SupportPanel({
   const [messages, setMessages] = useState<SupportMessageRow[]>([]);
   const [counts, setCounts] = useState<SupportCounts | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
+  const hasLoadedRef = useRef(false);
+  const onNotifyRef = useRef(onNotify);
+  const onOpenCountChangeRef = useRef(onOpenCountChange);
 
-  const loadMessages = useCallback(async () => {
-    setLoading(true);
+  useEffect(() => {
+    onNotifyRef.current = onNotify;
+    onOpenCountChangeRef.current = onOpenCountChange;
+  }, [onNotify, onOpenCountChange]);
+
+  const loadMessages = useCallback(async (silent = false) => {
+    if (!hasLoadedRef.current && !silent) {
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
     try {
       const qs = new URLSearchParams({
         status: statusFilter,
@@ -98,25 +111,27 @@ export function SupportPanel({
       const res = await fetch(`/api/admin/support?${qs.toString()}`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) {
-        onNotify({ type: "err", text: data.error || "Failed to load support messages." });
+        onNotifyRef.current({ type: "err", text: data.error || "Failed to load support messages." });
         return;
       }
       const list = (data.messages || []) as SupportMessageRow[];
       setMessages(list);
       if (data.counts) {
         setCounts(data.counts);
-        onOpenCountChange?.(Number(data.counts.open || 0));
+        onOpenCountChangeRef.current?.(Number(data.counts.open || 0));
       }
+      hasLoadedRef.current = true;
       setSelectedId((prev) => {
         if (prev && list.some((m) => Number(m.id) === Number(prev))) return prev;
         return list.length > 0 ? Number(list[0].id) : null;
       });
     } catch {
-      onNotify({ type: "err", text: "Could not reach support API." });
+      onNotifyRef.current({ type: "err", text: "Could not reach support API." });
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [statusFilter, query, onNotify, onOpenCountChange]);
+  }, [statusFilter, query]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -212,11 +227,11 @@ export function SupportPanel({
         <Button
           size="sm"
           variant="outline"
-          onClick={() => void loadMessages()}
-          disabled={loading}
+          onClick={() => void loadMessages(true)}
+          disabled={loading || refreshing}
           className="h-10 rounded-xl bg-white border-[#cde0ca] text-xs font-bold gap-1.5 px-4"
         >
-          <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`size-4 ${loading || refreshing ? "animate-spin" : ""}`} />
           <span>Refresh</span>
         </Button>
       </div>

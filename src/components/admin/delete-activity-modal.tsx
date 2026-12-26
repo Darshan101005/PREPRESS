@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Calendar, Clock, Loader2, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AdminDatePicker, getLocalTodayIso } from "@/components/admin/admin-date-picker";
@@ -61,14 +61,19 @@ export function DeleteActivityModal({
   const [deleting, setDeleting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !deleting) onClose();
+      if (e.key === "Escape" && !deleting) onCloseRef.current();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, deleting, onClose]);
+  }, [open, deleting]);
 
   useEffect(() => {
     if (!open) return;
